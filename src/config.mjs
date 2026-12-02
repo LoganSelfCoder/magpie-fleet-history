@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 export const PLUGIN_ID = "magpie-fleet-history";
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const DATA_DIR_ENV = "MAGPIE_FLEET_HISTORY_DATA_DIR";
 export const TOKEN_ENV = "MAGPIE_FLEET_HISTORY_GITHUB_TOKEN";
 

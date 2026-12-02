@@ -5,7 +5,7 @@
 <p align="center">A <a href="https://usemagpie.ai">magpie</a> plugin that keeps <b>every machine's per-call usage forever</b> and shows it on one dashboard.</p>
 
 <p align="center">
-  <img alt="version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square">
+  <img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
   <img alt="magpie plugin" src="https://img.shields.io/badge/magpie-plugin-555?style=flat-square">
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black">
@@ -65,7 +65,7 @@ Then set the plugin options in magpie (placeholders shown):
 
 On the aggregator use `"role": "aggregator"` (or `"both"`).
 
-Calls forwarded through a magpie gateway carry the client's host name. If it matches a machine's `deviceName`, the call is counted under that machine; `hostAliases` (aggregator only) maps other host names to a `deviceName`. Hosts that match nothing are listed separately under **Colleagues**.
+Calls forwarded through a magpie gateway carry the client's host name. Each reporter publishes its own host name in its `meta.json`, so the aggregator counts a forwarded call under the machine it came from without any setup (a match on `deviceName` also works, and a `.local` suffix is ignored). `hostAliases` (aggregator only) maps any remaining host name to a `deviceName`. Hosts that match no machine, typically other people using your gateway, are listed separately under **Colleagues**.
 
 ### Credentials
 

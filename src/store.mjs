@@ -90,20 +90,46 @@ export function upsertDevice(db, computer, name, meta) {
 }
 
 /** Rebuild `calls` from `raw`: one row per dedup key, preferring the origin row, then the archive copy. */
-export function rebuildCalls(db, hostAliases = {}) {
+/** Lower-case a host name and drop a local-network suffix, so "Box.local" and "box" match. */
+export function normHost(h) {
+  return String(h || "").trim().toLowerCase().replace(/\.(local|lan|home|localdomain)$/, "");
+}
+
+/**
+ * Which device a forwarded call's client host belongs to. Later sources win:
+ * the device name, then the host name each reporter publishes in its meta.json
+ * (and `selfHosts` for this machine), then the `hostAliases` option.
+ */
+export function hostMap(db, hostAliases = {}, selfHosts = {}) {
+  const map = new Map();
+  const devices = db.query("SELECT computer, name, meta FROM devices").all();
+  const byName = new Map();
+  for (const d of devices) {
+    if (d.name) { byName.set(d.name.toLowerCase(), d.computer); map.set(normHost(d.name), d.computer); }
+  }
+  for (const d of devices) {
+    const h = d.meta ? safeJson(d.meta)?.hostName : null;
+    if (typeof h === "string" && normHost(h)) map.set(normHost(h), d.computer);
+  }
+  for (const [h, computer] of Object.entries(selfHosts)) if (normHost(h)) map.set(normHost(h), computer);
+  for (const [h, name] of Object.entries(hostAliases)) {
+    const c = byName.get(String(name).toLowerCase());
+    if (c && normHost(h)) map.set(normHost(h), c);
+  }
+  return map;
+}
+
+export function rebuildCalls(db, hostAliases = {}, selfHosts = {}) {
   db.transaction(() => {
-    db.exec("CREATE TEMP TABLE IF NOT EXISTS host_alias(host TEXT PRIMARY KEY, name TEXT NOT NULL)");
-    db.exec("DELETE FROM host_alias");
-    const ins = db.query("INSERT OR REPLACE INTO host_alias(host,name) VALUES(?,?)");
-    for (const [h, n] of Object.entries(hostAliases)) ins.run(String(h).toLowerCase(), String(n));
+    db.exec("CREATE TEMP TABLE IF NOT EXISTS host_map(host TEXT PRIMARY KEY, computer TEXT NOT NULL)");
+    db.exec("DELETE FROM host_map");
+    const ins = db.query("INSERT OR REPLACE INTO host_map(host,computer) VALUES(?,?)");
+    for (const [h, c] of hostMap(db, hostAliases, selfHosts)) for (const s of ["", ".local", ".lan", ".home", ".localdomain"]) ins.run(h + s, c);
     db.exec("DELETE FROM calls");
     db.exec(`INSERT INTO calls(key,computer,ts,provider,model,agent,status,in_tok,out_tok,cache_read,cache_write,cost,copies,source)
       SELECT key,
         CASE WHEN via='' THEN computer
-             ELSE COALESCE(
-               (SELECT d.computer FROM devices d JOIN host_alias a ON lower(d.name)=lower(a.name) WHERE a.host=lower(x.via) LIMIT 1),
-               (SELECT d.computer FROM devices d WHERE lower(d.name)=lower(x.via) LIMIT 1),
-               'via:' || via) END,
+             ELSE COALESCE((SELECT m.computer FROM host_map m WHERE m.host=lower(trim(x.via))), 'via:' || via) END,
         ts, provider, model, agent, status, in_tok, out_tok, cache_read, cache_write, cost, n, source
       FROM (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY key ORDER BY (via='') DESC, (source LIKE 'archive:%') DESC, ts) rn,
