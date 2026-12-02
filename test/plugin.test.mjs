@@ -1,0 +1,289 @@
+import { writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import fs from "node:fs";
+import path from "node:path";
+import { mockFeed, mockGitHub, row, tmpDir } from "./mocks.mjs";
+import { redact, normalizeOptions, resolveIdentity, readToken, writeToken } from "../src/config.mjs";
+import { createGitHub, gitBlobSha } from "../src/github.mjs";
+import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
+import { openStore, queryMeta, queryView } from "../src/store.mjs";
+import { runAggregator } from "../src/aggregator.mjs";
+import { machineHealth, renderPage, parseQuery } from "../src/render.mjs";
+import { createEngine } from "../src/engine.mjs";
+import { handle } from "../src/http.mjs";
+import { withLock } from "../src/lock.mjs";
+
+const SELF = "aaaaaaaaaaaaaaaa";
+const OTHER = "bbbbbbbbbbbbbbbb";
+const day = (d, h = 12) => new Date(Date.UTC(2026, 5, d, h)).toISOString();
+
+let feed, gh, dir;
+// Windows keeps SQLite files locked until the handle is garbage-collected; a leftover
+// temp dir there is harmless, so only real errors fail the run.
+function rmTmp(d) {
+  try { fs.rmSync(d, { recursive: true, force: true }); }
+  catch (e) { if (!(process.platform === "win32" && ["EBUSY", "EPERM"].includes(e.code))) throw e; }
+}
+
+beforeEach(() => {
+  feed = mockFeed();
+  gh = mockGitHub();
+  dir = tmpDir();
+});
+afterEach(() => {
+  feed.stop();
+  gh.stop();
+  rmTmp(dir);
+});
+
+const client = () => createGitHub({ repo: gh.repo, branch: gh.branch, token: gh.token, apiBase: gh.apiBase, retryBaseMs: 5 });
+const identity = { id: SELF, name: "box-a", source: "magpie" };
+
+async function report(db) {
+  return runReporter({ db, base: feed.base, gh: client(), prefix: "archive", identity });
+}
+
+describe("reporter", () => {
+  test("backfills own rows into per-day files and is incremental", async () => {
+    feed.add(row({ t: day(1) }), row({ t: day(1, 20) }), row({ t: day(2) }), row({ t: day(3), computer: OTHER }));
+    const db = openReporterDb(dir);
+    const r1 = await report(db);
+    expect(r1.collected).toBe(3);
+    const files = gh.files();
+    expect(files.get(dayPath("archive", SELF, "2026-06-01")).trim().split("\n").length).toBe(2);
+    expect(files.has(dayPath("archive", SELF, "2026-06-02"))).toBe(true);
+    expect([...files.keys()].some((p) => p.includes(OTHER))).toBe(false);
+    expect(JSON.parse(files.get(`archive/${SELF}/meta.json`)).computerId).toBe(SELF);
+    // raw fields kept
+    expect(files.get(dayPath("archive", SELF, "2026-06-02"))).toContain("extra_field_kept");
+
+    const commitsBefore = gh.commitCount();
+    const callsBefore = feed.calls;
+    const r2 = await report(db);
+    expect(r2.collected).toBe(0);
+    expect(gh.commitCount()).toBe(commitsBefore); // nothing changed, meta not due
+    expect(feed.calls - callsBefore).toBe(1);
+
+    feed.add(row({ t: day(2, 15) }));
+    const r3 = await report(db);
+    expect(r3.files).toBe(1);
+  });
+
+  test("upsert by seq and deleted ids rewrite the day file", async () => {
+    const a = row({ id: "u_a", seq: 5, t: day(4), cost: 1 });
+    feed.add(a, row({ id: "u_b", seq: 6, t: day(4) }));
+    const db = openReporterDb(dir);
+    await report(db);
+    feed.add({ ...a, seq: 3, cost: 99 }); // older version: ignored
+    feed.add({ ...a, seq: 9, cost: 2 }); // newer: wins
+    feed.del("u_b");
+    await report(db);
+    const lines = gh.files().get(dayPath("archive", SELF, "2026-06-04")).trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines.length).toBe(1);
+    expect(lines[0].cost).toBe(2);
+  });
+
+  test("batches large backfills into several commits", async () => {
+    for (let i = 0; i < MAX_FILES_PER_COMMIT + 30; i++) feed.add(row({ t: new Date(Date.UTC(2025, 0, 1 + i, 12)).toISOString() }));
+    const db = openReporterDb(dir);
+    const r = await report(db);
+    expect(r.files).toBe(MAX_FILES_PER_COMMIT + 30);
+    expect(r.commits).toBe(2);
+  });
+
+  test("retries when the branch moved (non fast-forward)", async () => {
+    feed.add(row({ t: day(5) }));
+    gh.failRefUpdates(2);
+    const db = openReporterDb(dir);
+    await report(db);
+    expect(gh.files().has(dayPath("archive", SELF, "2026-06-05"))).toBe(true);
+  });
+
+  test("a failed push keeps days dirty and pushes them next run", async () => {
+    feed.add(row({ t: day(6) }));
+    const db = openReporterDb(dir);
+    const bad = createGitHub({ repo: gh.repo, token: "wrong", apiBase: gh.apiBase, retryBaseMs: 1 });
+    await expect(runReporter({ db, base: feed.base, gh: bad, prefix: "archive", identity })).rejects.toThrow();
+    await report(db);
+    expect(gh.files().has(dayPath("archive", SELF, "2026-06-06"))).toBe(true);
+  });
+});
+
+describe("aggregator", () => {
+  test("imports only changed blobs and dedupes by response_id incl. via copies", async () => {
+    // OTHER reported its own rows via the archive.
+    const o1 = row({ t: day(7), response_id: "msg_1", cost: 1 });
+    const o2 = row({ t: day(7, 13), response_id: "msg_2", cost: 2 });
+    gh.put(`archive/${OTHER}/2026/2026-06-07.jsonl`, [o1, o2].map((r) => JSON.stringify(r)).join("\n") + "\n");
+    gh.put(`archive/${OTHER}/meta.json`, JSON.stringify({ deviceName: "box-b", lastPushAt: new Date().toISOString() }));
+    // Local feed: synced copy of o1 (new id), a forwarded copy of o2 (via), and one own call.
+    feed.add(
+      row({ t: day(7), response_id: "msg_1", cost: 1, computer: OTHER, computerName: "box-b" }),
+      row({ t: day(7, 13), response_id: "msg_2", cost: 2, via: "box-b" }),
+      row({ t: day(7, 14), response_id: "msg_3", cost: 4 }),
+      row({ t: day(7, 15), response_id: "", via: "box-b" }), // forwarded copy with no key: not counted
+    );
+    const db = openStore(dir);
+    const r = await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity });
+    expect(r.errors).toEqual([]);
+    expect(r.archive.files).toBe(1);
+    const v = queryView(db, {});
+    expect(v.totals.calls).toBe(3);
+    expect(v.totals.cost).toBeCloseTo(7);
+    const by = Object.fromEntries(v.byComputer.map((x) => [x.computer, x.calls]));
+    expect(by[OTHER]).toBe(2);
+    expect(by[SELF]).toBe(1);
+
+    gh.resetCounts();
+    const r2 = await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity });
+    expect(r2.archive.files).toBe(0);
+    expect(gh.counts.getBlob || 0).toBe(0);
+
+    gh.put(`archive/${OTHER}/2026/2026-06-08.jsonl`, JSON.stringify(row({ t: day(8), response_id: "msg_9" })) + "\n");
+    const r3 = await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity });
+    expect(r3.archive.files).toBe(1);
+    expect(queryView(db, {}).totals.calls).toBe(4);
+  });
+
+  test("forwarded calls: hostAliases map a host to a device, unknown hosts stay colleagues", async () => {
+    gh.put(`archive/${OTHER}/meta.json`, JSON.stringify({ deviceName: "box-b", lastPushAt: new Date().toISOString() }));
+    gh.put(`archive/${OTHER}/2026/2026-06-07.jsonl`, JSON.stringify(row({ t: day(7), response_id: "msg_1" })) + "\n");
+    feed.add(
+      row({ t: day(7, 13), response_id: "msg_2", via: "BOX-B-HOSTNAME" }),
+      row({ t: day(7, 14), response_id: "msg_3", via: "someone-pc" }),
+    );
+    const db = openStore(dir);
+    await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity });
+    let by = Object.fromEntries(queryView(db, {}).byComputer.map((x) => [x.computer, x.calls]));
+    expect(by["via:BOX-B-HOSTNAME"]).toBe(1);
+    // Changing aliases alone rebuilds the view.
+    const hostAliases = normalizeOptions({ hostAliases: { "box-b-hostname": "box-b", bad: 3 } }).hostAliases;
+    expect(hostAliases).toEqual({ "box-b-hostname": "box-b" });
+    await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity, hostAliases });
+    by = Object.fromEntries(queryView(db, {}).byComputer.map((x) => [x.computer, x.calls]));
+    expect(by[OTHER]).toBe(2);
+    expect(by["via:someone-pc"]).toBe(1);
+    expect(by["via:BOX-B-HOSTNAME"]).toBeUndefined();
+  });
+
+  test("works without a repo (feed only) and survives an archive error", async () => {
+    feed.add(row({ t: day(9) }));
+    const db = openStore(dir);
+    const bad = createGitHub({ repo: gh.repo, token: "wrong", apiBase: gh.apiBase, retryBaseMs: 1 });
+    const r = await runAggregator({ db, gh: bad, prefix: "archive", base: feed.base, identity });
+    expect(r.errors.length).toBe(1);
+    expect(queryView(db, {}).totals.calls).toBe(1);
+  });
+
+  test("stale detection from meta.lastPushAt", () => {
+    const now = Date.now();
+    const meta = {
+      devices: [
+        { computer: SELF, name: "a", meta: { lastPushAt: new Date(now - 3600e3).toISOString() } },
+        { computer: OTHER, name: "b", meta: { lastPushAt: new Date(now - 10 * 3600e3).toISOString() } },
+        { computer: "cccccccccccccccc", name: "c", meta: null },
+      ],
+      lastSeen: [],
+    };
+    const h = Object.fromEntries(machineHealth(meta, { staleHours: 6, now, selfId: SELF }).map((x) => [x.computer, x]));
+    expect(h[SELF].stale).toBe(false);
+    expect(h[OTHER].stale).toBe(true);
+    expect(h.cccccccccccccccc.reporting).toBe(false);
+    expect(h.cccccccccccccccc.stale).toBe(false);
+  });
+});
+
+describe("page", () => {
+  test("served HTML has no fetch, no module scripts, and works with filters", async () => {
+    feed.add(row({ t: new Date().toISOString(), model: "m-<x>" }));
+    const engine = createEngine({ options: { role: "aggregator", port: 18795, dataDir: dir }, configDir: dir, env: {}, fetchImpl: fetch, startDelayMs: 1e9 });
+    // point the engine at the mock feed
+    engine.base; // resolved from settings; override below
+    const e2 = { ...engine, base: feed.base };
+    await runAggregator({ db: engine.store(), gh: null, prefix: "archive", base: feed.base, identity: engine.identity });
+    for (const qs of ["", "?range=all", "?range=7d&model=m-%3Cx%3E", `?m=${engine.identity.id}&theme=dark`]) {
+      const res = handle(e2, new Request(`http://127.0.0.1:18795/${qs}`, { headers: { host: "127.0.0.1:18795" } }), 18795);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).not.toContain("fetch(");
+      expect(body).not.toContain('type="module"');
+      expect(body).not.toContain("<script");
+      expect(body).not.toContain("m-<x>");
+      expect(body).toContain("Fleet Usage History");
+    }
+    const forbidden = handle(e2, new Request("http://127.0.0.1:18795/", { headers: { host: "evil.example:18795" } }), 18795);
+    expect(forbidden.status).toBe(403);
+    const sync = handle(e2, new Request("http://127.0.0.1:18795/?sync=1&range=7d", { headers: { host: "127.0.0.1:18795" } }), 18795);
+    expect(sync.status).toBe(303);
+    expect(sync.headers.get("location")).toBe("?range=7d");
+    engine.stop();
+  });
+
+  test("launcher page uses only classic scripts and no fetch", () => {
+    const root = path.join(import.meta.dir, "..");
+    const html = fs.readFileSync(path.join(root, "page/index.html"), "utf8");
+    const boot = fs.readFileSync(path.join(root, "page/boot.js"), "utf8");
+    expect(html).not.toContain('type="module"');
+    expect(boot).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|\bimport\b/);
+    expect(boot).toContain("location.replace");
+  });
+
+  test("parseQuery rejects junk", () => {
+    const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink"));
+    expect(q).toEqual({ range: "30d", computer: "", model: "", theme: "", tk: "" });
+    // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
+    const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
+    expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
+  });
+});
+
+describe("config and safety", () => {
+  test("token redaction in text and in errors", async () => {
+    const pat = "github_pat_" + "FAKE_test_only_" + "x".repeat(40);
+    const classic = "ghp_" + "a".repeat(36);
+    expect(redact(`x ${pat} y ${classic}`)).toBe("x *** y ***");
+    const g = createGitHub({ repo: "o/r", token: pat, apiBase: "http://127.0.0.1:1", retryBaseMs: 1, maxRetries: 0 });
+    const err = await g.head().catch((e) => e);
+    expect(String(err.message)).not.toContain(pat);
+  });
+
+  test("credentials file is owner-only and token never comes from options", () => {
+    writeToken(dir, "tok123");
+    expect(readToken(dir, {})).toBe("tok123");
+    if (process.platform !== "win32") expect(fs.statSync(path.join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
+    expect(normalizeOptions({ token: "x", githubToken: "y" })).not.toHaveProperty("token");
+  });
+
+  test("identity from usage-computer.json, else a persisted fallback", () => {
+    fs.writeFileSync(path.join(dir, "usage-computer.json"), JSON.stringify({ id: "0123456789abcdef", name: "host-x" }));
+    expect(resolveIdentity({ configDir: dir, dataDir: dir })).toMatchObject({ id: "0123456789abcdef", name: "host-x", source: "magpie" });
+    const empty = tmpDir();
+    const a = resolveIdentity({ configDir: empty, dataDir: empty });
+    const b = resolveIdentity({ configDir: empty, dataDir: empty });
+    expect(a.source).toBe("fallback");
+    expect(a.id).toBe(b.id);
+    rmTmp(empty);
+  });
+
+  test("lock skips a concurrent run", async () => {
+    let release;
+    const first = withLock(dir, "sync", () => new Promise((r) => (release = r)));
+    const second = await withLock(dir, "sync", async () => "ran");
+    expect(second.skipped).toBe(true);
+    release("done");
+    expect(await first).toBe("done");
+    expect(await withLock(dir, "sync", async () => "ran")).toBe("ran");
+  });
+
+  test("lock left by a dead process or a previous host with our pid is taken over", async () => {
+    const f = `${dir}/sync.lock`;
+    writeFileSync(f, JSON.stringify({ pid: 2 ** 22 + 12345, at: new Date().toISOString() }));
+    expect(await withLock(dir, "sync", async () => "ran")).toBe("ran");
+    writeFileSync(f, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
+    expect(await withLock(dir, "sync", async () => "ran")).toBe("ran");
+  });
+
+  test("blob sha matches git", () => {
+    expect(gitBlobSha("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  });
+});

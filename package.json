@@ -1,0 +1,65 @@
+{
+  "name": "magpie-fleet-history",
+  "version": "0.1.0",
+  "description": "Long-term, per-call usage archive for several magpie machines: each machine reports its full ledger to a private GitHub repo, one aggregator shows it all.",
+  "type": "module",
+  "main": "./index.mjs",
+  "license": "MIT",
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "magpie-page",
+    "usage",
+    "multi-device",
+    "archive"
+  ],
+  "files": [
+    "index.mjs",
+    "hooks.mjs",
+    "page",
+    "src",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "magpie": {
+    "name": "Fleet Usage History",
+    "summary": {
+      "en": "Keeps every machine's per-call usage beyond magpie's 90-day sync window, in a private GitHub repo, with one dashboard for all machines.",
+      "zh": "把每台机器的逐条用量长期存进私有 GitHub 仓库，突破 magpie 同步的 90 天限制，并在一台机器上汇总查看。"
+    },
+    "hooks": "./hooks.mjs",
+    "page": {
+      "title": "Fleet Usage History",
+      "titles": {
+        "en": "Fleet Usage History",
+        "zh": "多机长期用量",
+        "zh-TW": "多機長期用量"
+      },
+      "file": "page/index.html",
+      "service": {
+        "port": 18795,
+        "option": "port"
+      },
+      "icon": "page/icon.svg"
+    },
+    "permissions": [],
+    "options": {
+      "role": "reporter",
+      "repo": "",
+      "branch": "main",
+      "prefix": "archive",
+      "deviceName": "",
+      "intervalMinutes": 10,
+      "staleHours": 6,
+      "port": 18795,
+      "timeZone": "",
+      "dataDir": "",
+      "hostAliases": {}
+    },
+    "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij4KICA8cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSIjMmIyYzQ3Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMTYgMTYpIHNjYWxlKDQpIiBmaWxsPSJub25lIiBzdHJva2U9IiNhNWI0ZmMiIHN0cm9rZS13aWR0aD0iMS42IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiPgogICAgPHBhdGggZD0iTTYgM2gxMmExLjUgMS41IDAgMCAxIDEuNSAxLjVWOSIvPgogICAgPHBhdGggZD0iTTEyLjUgMTcuNUg0QTEuNSAxLjUgMCAwIDEgMi41IDE2VjguNUExLjUgMS41IDAgMCAxIDQgN2gxMC41QTEuNSAxLjUgMCAwIDEgMTYgOC41VjEwIi8+CiAgICA8cGF0aCBkPSJNNyAyMWg0LjVNOS4yNSAxNy41VjIxIi8+CiAgICA8Y2lyY2xlIGN4PSIxNy41IiBjeT0iMTYuNSIgcj0iNC41IiBzdHJva2U9IiM2ZmQ5OWIiLz4KICAgIDxwYXRoIGQ9Ik0xNy41IDE0LjN2Mi4ybDEuNCAxIiBzdHJva2U9IiM2ZmQ5OWIiLz4KICA8L2c+Cjwvc3ZnPgo="
+  },
+  "scripts": {
+    "test": "bun test"
+  }
+}
