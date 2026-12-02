@@ -70,6 +70,8 @@ On the aggregator use `"role": "aggregator"` (or `"both"`).
 
 The dashboard's ranges are Today (from local midnight in `timeZone`, hourly chart), 24 h, 7 / 30 / 90 days, 1 year, All, and a Custom from–to date range. Its language follows magpie's unless `language` pins one (also settable on the setup screen).
 
+The page has three tabs, like magpie's own usage page: **Overview** (totals, cost chart, a weekday × hour heatmap, and breakdowns by machine, agent, model and provider), **Requests** (every call, newest first, with latency, first-token time and status; filter by failed or search by model, provider, agent or session; per-model speed) and **Sessions** (calls grouped by session id, sortable by tokens, cost, calls or recency). Machine, agent and model filters apply to all three. On a phone the tabs sit on top, ranges collapse into a menu and request and session rows become cards.
+
 Calls forwarded through a magpie gateway carry the client's host name. Each reporter publishes its own host name in its `meta.json`, so the aggregator counts a forwarded call under the machine it came from without any setup (a match on `deviceName` also works, and a `.local` suffix is ignored). `hostAliases` (aggregator only) maps any remaining host name to a `deviceName`. Hosts that match no machine, typically other people using your gateway, are listed separately under **Colleagues**.
 
 ### Credentials

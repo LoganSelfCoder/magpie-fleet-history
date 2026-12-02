@@ -30,8 +30,19 @@ export function openStore(dataDir) {
     CREATE TABLE IF NOT EXISTS calls(
       key TEXT PRIMARY KEY, computer TEXT, ts INTEGER, provider TEXT, model TEXT, agent TEXT, status TEXT,
       in_tok INTEGER, out_tok INTEGER, cache_read INTEGER, cache_write INTEGER, cost REAL,
-      copies INTEGER, source TEXT);
+      copies INTEGER, source TEXT, session TEXT, agent_name TEXT, ms INTEGER, ttft INTEGER, kind TEXT);
     CREATE INDEX IF NOT EXISTS calls_ts ON calls(ts);`);
+  // calls is derived: when an older version built it without the newer columns, drop it and rebuild on the next run.
+  const cols = db.query("PRAGMA table_info(calls)").all().map((c) => c.name);
+  if (!cols.includes("kind")) {
+    db.exec("DROP TABLE calls");
+    db.exec(`CREATE TABLE calls(key TEXT PRIMARY KEY, computer TEXT, ts INTEGER, provider TEXT, model TEXT, agent TEXT, status TEXT,
+      in_tok INTEGER, out_tok INTEGER, cache_read INTEGER, cache_write INTEGER, cost REAL, copies INTEGER, source TEXT,
+      session TEXT, agent_name TEXT, ms INTEGER, ttft INTEGER, kind TEXT);
+      CREATE INDEX calls_ts ON calls(ts);`);
+    db.query("DELETE FROM kv WHERE k='builtAt'").run();
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS calls_session ON calls(session)");
   return db;
 }
 
@@ -126,11 +137,13 @@ export function rebuildCalls(db, hostAliases = {}, selfHosts = {}) {
     const ins = db.query("INSERT OR REPLACE INTO host_map(host,computer) VALUES(?,?)");
     for (const [h, c] of hostMap(db, hostAliases, selfHosts)) for (const s of ["", ".local", ".lan", ".home", ".localdomain"]) ins.run(h + s, c);
     db.exec("DELETE FROM calls");
-    db.exec(`INSERT INTO calls(key,computer,ts,provider,model,agent,status,in_tok,out_tok,cache_read,cache_write,cost,copies,source)
+    db.exec(`INSERT INTO calls(key,computer,ts,provider,model,agent,status,in_tok,out_tok,cache_read,cache_write,cost,copies,source,session,agent_name,ms,ttft,kind)
       SELECT key,
         CASE WHEN via='' THEN computer
              ELSE COALESCE((SELECT m.computer FROM host_map m WHERE m.host=lower(trim(x.via))), 'via:' || via) END,
-        ts, provider, model, agent, status, in_tok, out_tok, cache_read, cache_write, cost, n, source
+        ts, provider, model, agent, status, in_tok, out_tok, cache_read, cache_write, cost, n, source,
+        COALESCE(json_extract(json,'$.session'),''), COALESCE(json_extract(json,'$.agentName'),''),
+        json_extract(json,'$.ms'), json_extract(json,'$.ttft_ms'), CASE WHEN json_extract(json,'$.source')='log' THEN 'log' ELSE 'gw' END
       FROM (
         SELECT *, ROW_NUMBER() OVER (PARTITION BY key ORDER BY (via='') DESC, (source LIKE 'archive:%') DESC, ts) rn,
                COUNT(*) OVER (PARTITION BY key) n
@@ -147,9 +160,15 @@ export function rebuildCalls(db, hostAliases = {}, selfHosts = {}) {
 
 // ---------- queries for the page ----------
 
-function where({ since, until, computer, model }) {
+// A call failed when the gateway answered with an error status; 0 is a session-log call, 499 a cancel.
+export const FAIL_SQL = "(status NOT IN ('0','') AND (CAST(status AS INTEGER) < 200 OR CAST(status AS INTEGER) >= 300) AND status <> '499')";
+
+function where({ since, until, computer, model, agent, fail, search }) {
   const c = [];
   const p = [];
+  if (agent) { c.push("agent = ?"); p.push(agent); }
+  if (fail) c.push(FAIL_SQL);
+  if (search) { c.push("(model LIKE ? ESCAPE '\\' OR provider LIKE ? ESCAPE '\\' OR session LIKE ? ESCAPE '\\' OR agent_name LIKE ? ESCAPE '\\')"); const s = `%${search.replace(/[\\%_]/g, (m) => "\\" + m)}%`; p.push(s, s, s, s); }
   if (since != null) { c.push("ts >= ?"); p.push(since); }
   if (until != null) { c.push("ts < ?"); p.push(until); }
   if (computer) { c.push("computer = ?"); p.push(computer); }
@@ -161,14 +180,44 @@ export function queryView(db, filter) {
   const w = where(filter);
   const totals = db.query(`SELECT count(*) calls, COALESCE(sum(in_tok),0) input, COALESCE(sum(out_tok),0) output,
     COALESCE(sum(cache_read),0) cacheRead, COALESCE(sum(cache_write),0) cacheWrite, COALESCE(sum(cost),0) cost,
-    min(ts) first, max(ts) last FROM calls ${w.sql}`).get(...w.params);
+    min(ts) first, max(ts) last, COALESCE(sum(${FAIL_SQL}),0) failed, COALESCE(sum(status='499'),0) canceled,
+    count(DISTINCT NULLIF(session,'')) sessions, avg(CASE WHEN kind='gw' AND ms>0 THEN ms END) avgMs,
+    avg(CASE WHEN ttft>0 THEN ttft END) avgTtft FROM calls ${w.sql}`).get(...w.params);
   // 15-minute buckets, folded into local days by the renderer (works for any zone and DST).
-  const buckets = db.query(`SELECT ts/900000 b, count(*) calls, COALESCE(sum(cost),0) cost FROM calls ${w.sql} GROUP BY b`).all(...w.params);
+  const buckets = db.query(`SELECT ts/900000 b, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok),0) tokens FROM calls ${w.sql} GROUP BY b`).all(...w.params);
   const byComputer = db.query(`SELECT computer, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok+cache_read+cache_write),0) tokens,
     min(ts) first, max(ts) last FROM calls ${w.sql} GROUP BY computer ORDER BY cost DESC, calls DESC`).all(...w.params);
   const byModel = db.query(`SELECT model name, count(*) calls, COALESCE(sum(cost),0) cost FROM calls ${w.sql} GROUP BY model ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
   const byProvider = db.query(`SELECT provider name, count(*) calls, COALESCE(sum(cost),0) cost FROM calls ${w.sql} GROUP BY provider ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
-  return { totals, buckets, byComputer, byModel, byProvider };
+  const byAgent = db.query(`SELECT agent key, max(agent_name) name, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok),0) tokens FROM calls ${w.sql} GROUP BY agent ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
+  return { totals, buckets, byComputer, byModel, byProvider, byAgent };
+}
+
+/** One page of calls, newest first. */
+export function queryRequests(db, filter, { limit = 100, offset = 0 } = {}) {
+  const w = where(filter);
+  const total = db.query(`SELECT count(*) n FROM calls ${w.sql}`).get(...w.params).n;
+  const rows = db.query(`SELECT ts, computer, agent, agent_name agentName, provider, model, status, in_tok input, out_tok output,
+    cache_read cacheRead, cache_write cacheWrite, cost, ms, ttft, kind, session, ${FAIL_SQL} failed FROM calls ${w.sql}
+    ORDER BY ts DESC LIMIT ? OFFSET ?`).all(...w.params, limit, offset);
+  const speed = db.query(`SELECT model, count(*) calls, avg(CASE WHEN ttft>0 THEN ttft END) ttft,
+    sum(CASE WHEN ms>COALESCE(ttft,0) AND out_tok>0 THEN out_tok END)*1000.0/NULLIF(sum(CASE WHEN ms>COALESCE(ttft,0) AND out_tok>0 THEN ms-COALESCE(ttft,0) END),0) tps
+    FROM calls ${w.sql}${w.sql ? " AND" : " WHERE"} kind='gw' GROUP BY model HAVING calls>=3 ORDER BY tps DESC LIMIT 30`).all(...w.params);
+  return { total, rows, speed };
+}
+
+/** Sessions (calls sharing a session id) in the filter, sorted by "tokens" | "cost" | "recent". */
+export function querySessions(db, filter, { sort = "tokens", limit = 50, offset = 0 } = {}) {
+  const w = where(filter);
+  const sw = w.sql ? `${w.sql} AND session<>''` : "WHERE session<>''";
+  const all = db.query(`SELECT session, count(*) calls, COALESCE(sum(in_tok+out_tok),0) tokens, COALESCE(sum(cost),0) cost,
+    COALESCE(sum(cache_read),0) cacheRead, min(ts) first, max(ts) last, max(agent) agent, max(agent_name) agentName,
+    max(computer) computer, count(DISTINCT model) models, max(model) model FROM calls ${sw} GROUP BY session`).all(...w.params);
+  const total = all.length;
+  const sorted = all.sort((a, b) => sort === "cost" ? b.cost - a.cost : sort === "recent" ? b.last - a.last : sort === "calls" ? b.calls - a.calls : b.tokens - a.tokens);
+  const toks = all.map((s) => s.tokens).sort((a, b) => a - b);
+  const pct = (p) => (toks.length ? toks[Math.min(toks.length - 1, Math.floor(p * toks.length))] : 0);
+  return { total, rows: sorted.slice(offset, offset + limit), median: pct(0.5), p90: pct(0.9) };
 }
 
 export function queryMeta(db) {
@@ -178,7 +227,8 @@ export function queryMeta(db) {
     sum(via<>'') via, count(*) n FROM raw GROUP BY kind`).all();
   const calls = db.query("SELECT count(*) n FROM calls").get().n;
   const models = db.query("SELECT DISTINCT model FROM calls WHERE model<>'' ORDER BY model").all().map((r) => r.model);
-  return { devices, lastSeen, sources, calls, models };
+  const agents = db.query("SELECT agent key, max(agent_name) name, count(*) calls FROM calls WHERE agent<>'' GROUP BY agent ORDER BY calls DESC").all();
+  return { devices, lastSeen, sources, calls, models, agents };
 }
 
 function safeJson(s) {
