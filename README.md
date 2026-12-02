@@ -61,11 +61,14 @@ Then set the plugin options in magpie (placeholders shown):
   "staleHours": 6,
   "port": 18795,
   "timeZone": "<optional IANA zone for day buckets, e.g. America/New_York>",
+  "language": "<optional: en | zh | zh-TW; empty follows magpie>",
   "hostAliases": { "<client host name>": "<deviceName>" }
 }
 ```
 
 On the aggregator use `"role": "aggregator"` (or `"both"`).
+
+The dashboard's ranges are Today (from local midnight in `timeZone`, hourly chart), 24 h, 7 / 30 / 90 days, 1 year, All, and a Custom from–to date range. Its language follows magpie's unless `language` pins one (also settable on the setup screen).
 
 Calls forwarded through a magpie gateway carry the client's host name. Each reporter publishes its own host name in its `meta.json`, so the aggregator counts a forwarded call under the machine it came from without any setup (a match on `deviceName` also works, and a `.local` suffix is ignored). `hostAliases` (aggregator only) maps any remaining host name to a `deviceName`. Hosts that match no machine, typically other people using your gateway, are listed separately under **Colleagues**.
 

@@ -15,7 +15,7 @@ body { margin: 0; padding: 24px; }
 #setup label.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
 #setup label.field { display: block; margin: 10px 0; }
 #setup label.field span { display: block; margin-bottom: 3px; }
-#setup input[type=text] { width: 100%; box-sizing: border-box; }
+#setup input[type=text], #setup select { width: 100%; box-sizing: border-box; }
 #setup .hint, #setup small { color: var(--magpie-muted, GrayText); }
 #setup .role { margin: 12px 0; font-weight: 600; }
 #setup .err { color: var(--magpie-red, #d70015); min-height: 1.4em; }
@@ -23,22 +23,23 @@ body { margin: 0; padding: 24px; }
 </style>
 </head>
 <body>
-<p id="status">Opening Fleet Usage History…</p>
+<p id="status" data-t="opening">Opening Fleet Usage History…</p>
 <form id="setup" hidden novalidate>
-  <h1>Set up Fleet Usage History</h1>
-  <p class="hint">Pick what this machine does. You can come back here any time from Settings on the plugin's page.</p>
+  <h1 data-t="h1">Set up Fleet Usage History</h1>
+  <p class="hint" data-t="intro">Pick what this machine does. You can come back here any time from Settings on the plugin's page.</p>
   <fieldset>
-    <legend>This machine</legend>
-    <label class="check"><input type="checkbox" id="upload"><span>Upload this machine's usage to the archive repo<br><small>Keeps its calls beyond magpie's 90 days, for any machine that shows the dashboard.</small></span></label>
-    <label class="check"><input type="checkbox" id="view"><span>Show every machine's usage here<br><small>Reads the archive repo and keeps a local copy. The first sync downloads the whole history and can take a few minutes.</small></span></label>
+    <legend data-t="legend">This machine</legend>
+    <label class="check"><input type="checkbox" id="upload"><span><span data-t="up">Upload this machine's usage to the archive repo</span><br><small data-t="upHint">Keeps its calls beyond magpie's 90 days, for any machine that shows the dashboard.</small></span></label>
+    <label class="check"><input type="checkbox" id="view"><span><span data-t="view">Show every machine's usage here</span><br><small data-t="viewHint">Reads the archive repo and keeps a local copy. The first sync downloads the whole history and can take a few minutes.</small></span></label>
   </fieldset>
   <p class="role" id="role"></p>
-  <label class="field"><span>Archive repo (<code>owner/name</code>, private)</span><input type="text" id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label>
-  <label class="field"><span>Name for this machine <small>(optional)</small></span><input type="text" id="deviceName" maxlength="64" placeholder="defaults to magpie's computer name" autocomplete="off"></label>
-  <label class="field"><span>Time zone for days on the dashboard</span><input type="text" id="timeZone" placeholder="e.g. Europe/Berlin" autocomplete="off" spellcheck="false"></label>
-  <p class="hint">The GitHub token is never entered here: options are stored in plain text. Put <code>{"githubToken": "…"}</code> in <code>credentials.json</code> in the plugin's data dir; the next page says whether it was found and where the file goes.</p>
+  <label class="field"><span data-t="repo">Archive repo (owner/name, private)</span><input type="text" id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label>
+  <label class="field"><span data-t="name">Name for this machine (optional)</span><input type="text" id="deviceName" maxlength="64" data-tp="namePh" placeholder="defaults to magpie's computer name" autocomplete="off"></label>
+  <label class="field"><span data-t="tz">Time zone for days on the dashboard</span><input type="text" id="timeZone" placeholder="e.g. Europe/Berlin" autocomplete="off" spellcheck="false"></label>
+  <label class="field"><span data-t="lang">Language</span><select id="language"><option value="" data-t="langAuto">Same as magpie</option><option value="en">English</option><option value="zh">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+  <p class="hint" data-t="tokenHint">The GitHub token is never entered here: options are stored in plain text. Put <code>{"githubToken": "…"}</code> in <code>credentials.json</code> in the plugin's data dir; the next page says whether it was found and where the file goes.</p>
   <p class="err" id="err" role="alert"></p>
-  <div class="row"><button type="submit" id="save">Save</button><button type="button" id="cancel" hidden>Cancel</button></div>
+  <div class="row"><button type="submit" id="save" data-t="save">Save</button><button type="button" id="cancel" hidden data-t="cancel">Cancel</button></div>
 </form>
 <script src="_magpie/bridge.js"></script>
 <script src="boot.js"></script>

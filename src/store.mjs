@@ -147,10 +147,11 @@ export function rebuildCalls(db, hostAliases = {}, selfHosts = {}) {
 
 // ---------- queries for the page ----------
 
-function where({ since, computer, model }) {
+function where({ since, until, computer, model }) {
   const c = [];
   const p = [];
   if (since != null) { c.push("ts >= ?"); p.push(since); }
+  if (until != null) { c.push("ts < ?"); p.push(until); }
   if (computer) { c.push("computer = ?"); p.push(computer); }
   if (model) { c.push("model = ?"); p.push(model); }
   return { sql: c.length ? `WHERE ${c.join(" AND ")}` : "", params: p };

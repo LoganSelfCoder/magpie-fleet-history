@@ -1,7 +1,8 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
 import { queryMeta, queryView } from "./store.mjs";
-import { esc, machineHealth, parseQuery, renderError, renderPage, settingsHref, sinceFor } from "./render.mjs";
+import { esc, machineHealth, pageLang, parseQuery, rangeBounds, renderError, renderPage, settingsHref } from "./render.mjs";
+import { translator } from "./i18n.mjs";
 import { redact, VERSION } from "./config.mjs";
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'";
@@ -44,45 +45,56 @@ export function handle(engine, req, port, now = Date.now()) {
     return new Response(null, { status: 303, headers: { location: `?${qs}`, "cache-control": "no-store" } });
   }
 
+  let lang = "en";
   try {
     const s = engine.status();
-    const db = engine.store();
     const q = parseQuery(url.searchParams);
-    if (!db) return html(renderReporterOnly(engine, s, q));
-    const view = queryView(db, { since: sinceFor(q.range, now), computer: q.computer, model: q.model });
+    lang = pageLang(q, engine.options);
+    const t = translator(lang);
+    const db = engine.store();
+    if (!db) return html(renderReporterOnly(engine, s, q, lang));
+    const { since, until } = rangeBounds(q, engine.options.timeZone, now);
+    const view = queryView(db, { since, until, computer: q.computer, model: q.model });
     const meta = queryMeta(db);
     const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
-    const notice = !meta.calls && !s.lastRunAt ? "First sync is running; reload in a minute." : "";
+    const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
     return html(renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice }));
   } catch (e) {
-    return html(renderError(`Page failed: ${redact(e && e.message)}`), 500);
+    return html(renderError(translator(lang)("pageFailed", { e: redact(e && e.message) }), lang), 500);
   }
 }
 
-function renderReporterOnly(engine, s, q) {
+function renderReporterOnly(engine, s, q, lang) {
+  const t = translator(lang);
+  const T = (k, v) => esc(t(k, v));
   const r = s.reporter || {};
   const cred = engine.credentials();
   const qs = new URLSearchParams();
   if (q.theme) qs.set("theme", q.theme);
   if (q.back) qs.set("back", q.back);
+  if (q.lang) qs.set("lang", q.lang);
+  const again = qs.toString();
   qs.set("sync", "1");
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fleet Usage History</title>
+  const tokenRow = cred.present
+    ? T("found")
+    : `<span class="bad">${T("missing")}</span>: ${t("tokenHow", { json: `<code>{"githubToken": "…"}</code>`, file: `<code>${esc(cred.file)}</code>`, again: `<a href="?${esc(again)}">${T("checkAgain")}</a>` })}`;
+  return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${T("title")}</title>
 <style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;padding:16px 20px;margin:0}td{padding:3px 12px 3px 0}.bad{color:#d70015}
 .top{display:flex;align-items:center;gap:8px;margin:0 0 8px}.top h1{font-size:18px;margin:0;flex:1}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6%,transparent);color:inherit;font-size:12.5px;text-decoration:none}
 .btn:hover{background:color-mix(in srgb,CanvasText 12%,transparent)}</style></head><body>
-<div class="top"><h1>Fleet Usage History · reporter</h1><a class="btn" href="?${esc(qs.toString())}" title="Sync now">↻ Sync</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="Change this machine's role, repo and name">⚙ Settings</a>` : ""}</div>
-<p>This machine sends its usage to the archive repo. The dashboard is on the machine running the aggregator role.</p>
+<div class="top"><h1>${T("repTitle")}</h1><a class="btn" href="?${esc(qs.toString())}" title="${T("syncTitle")}">↻ ${T("sync")}</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="${T("settingsTitle")}">⚙ ${T("settings")}</a>` : ""}</div>
+<p>${T("repIntro")}</p>
 <table>
-<tr><td>Machine</td><td>${esc(engine.identity.name)} (${esc(engine.identity.id)})</td></tr>
-<tr><td>Rows kept</td><td>${esc(r.rows ?? 0)} over ${esc(r.days ?? 0)} days, first ${esc(r.firstCall || "—")}</td></tr>
-<tr><td>Days waiting to push</td><td>${esc(r.dirtyDays ?? 0)}</td></tr>
-<tr><td>Last push</td><td>${esc(r.lastPushAt || "—")}</td></tr>
-<tr><td>Role</td><td>${esc(engine.options.role)} since ${esc(engine.role?.since || "—")}</td></tr>
-<tr><td>Repo</td><td>${engine.options.repo ? esc(engine.options.repo) : "not set (local only)"}</td></tr>
-<tr><td>GitHub token</td><td>${cred.present ? "found" : `<span class="bad">missing</span>: write <code>{"githubToken": "…"}</code> to <code>${esc(cred.file)}</code>, then <a href="">check again</a>`}</td></tr>
+<tr><td>${T("repMachine")}</td><td>${esc(engine.identity.name)} (${esc(engine.identity.id)})</td></tr>
+<tr><td>${T("repRows")}</td><td>${T("repRowsVal", { rows: r.rows ?? 0, days: r.days ?? 0, first: r.firstCall || "—" })}</td></tr>
+<tr><td>${T("repDirty")}</td><td>${esc(r.dirtyDays ?? 0)}</td></tr>
+<tr><td>${T("repLastPush")}</td><td>${esc(r.lastPushAt || "—")}</td></tr>
+<tr><td>${T("repRole")}</td><td>${T("repRoleVal", { role: engine.options.role, since: engine.role?.since || "—" })}</td></tr>
+<tr><td>${T("repRepo")}</td><td>${engine.options.repo ? esc(engine.options.repo) : T("repRepoNone")}</td></tr>
+<tr><td>${T("repToken")}</td><td>${tokenRow}</td></tr>
 </table>
-${s.lastError ? `<p class="bad">Last problem: ${esc(s.lastError)}</p>` : ""}
+${s.lastError ? `<p class="bad">${T("lastProblemRep", { e: s.lastError })}</p>` : ""}
 </body></html>`;
 }
 
