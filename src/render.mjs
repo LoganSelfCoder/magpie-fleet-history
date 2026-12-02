@@ -12,6 +12,8 @@ const HOURLY = new Set(["today", "24h"]);
 export const VIEWS = ["overview", "requests", "sessions"];
 const SORTS = ["tokens", "cost", "calls", "recent"];
 export const PAGE_SIZE = { requests: 100, sessions: 50 };
+const HEAT_METRICS = ["tokens", "calls", "cost"];
+export const HEAT_DAYS = 371;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE_RE.test(s || "") && Number.isFinite(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
 
@@ -31,22 +33,22 @@ function fmtTok(n) {
 }
 
 export function parseQuery(params) {
-  let range = RANGES.some(([k]) => k === params.get("range")) ? params.get("range") : "30d";
+  let range = RANGES.some(([k]) => k === params.get("range")) ? params.get("range") : "today";
   let from = validDate(params.get("from")) ? params.get("from") : "";
   let to = validDate(params.get("to")) ? params.get("to") : "";
   if (range !== "custom") from = to = "";
-  else if (!from && !to) range = "30d";
+  else if (!from && !to) range = "today";
   else if (from && to && from > to) [from, to] = [to, from];
   const computer = /^[a-z0-9:._-]{1,80}$/i.test(params.get("m") || "") ? params.get("m") : "";
   const model = (params.get("model") || "").slice(0, 200);
   const theme = ["dark", "light"].includes(params.get("theme")) ? params.get("theme") : "";
   const view = VIEWS.includes(params.get("v")) ? params.get("v") : "overview";
   const agent = /^[a-z0-9._-]{1,60}$/i.test(params.get("a") || "") ? params.get("a") : "";
-  const fail = params.get("st") === "fail";
+  const hm = HEAT_METRICS.includes(params.get("hm")) ? params.get("hm") : "tokens";
   const search = (params.get("s") || "").trim().slice(0, 100);
   const page = Math.min(10000, Math.max(0, Math.floor(Number(params.get("p")) || 0)));
   const sort = SORTS.includes(params.get("ss")) ? params.get("ss") : "tokens";
-  return { view, range, from, to, computer, model, agent, fail, search, page, sort, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
+  return { view, range, from, to, computer, model, agent, search, page, sort, hm, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
 /**
@@ -124,7 +126,7 @@ function href(q, patch = {}) {
   const p = new URLSearchParams();
   const m = { ...q, page: 0, ...patch };
   if (m.view && m.view !== "overview") p.set("v", m.view);
-  if (m.range && m.range !== "30d") p.set("range", m.range);
+  if (m.range && m.range !== "today") p.set("range", m.range);
   if (m.range === "custom") {
     if (m.from) p.set("from", m.from);
     if (m.to) p.set("to", m.to);
@@ -132,7 +134,7 @@ function href(q, patch = {}) {
   if (m.computer) p.set("m", m.computer);
   if (m.model) p.set("model", m.model);
   if (m.agent) p.set("a", m.agent);
-  if (m.fail) p.set("st", "fail");
+  if (m.hm && m.hm !== "tokens") p.set("hm", m.hm);
   if (m.search) p.set("s", m.search);
   if (m.page) p.set("p", String(m.page));
   if (m.sort && m.sort !== "tokens") p.set("ss", m.sort);
@@ -233,39 +235,52 @@ function fmtTime(ms, timeZone) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || undefined, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
 }
 
-/** Calls per weekday × hour in timeZone, from the 15-minute buckets. */
-export function foldHeat(buckets, timeZone) {
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: timeZone || undefined, weekday: "short", hour: "2-digit", hourCycle: "h23" });
-  const DOW = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
-  const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ calls: 0, cost: 0 })));
-  const memo = new Map();
-  for (const b of buckets) {
-    const hourStart = Math.floor((Number(b.b) * 900000) / 3600000);
-    let k = memo.get(hourStart);
-    if (!k) {
-      const p = Object.fromEntries(f.formatToParts(new Date(hourStart * 3600000)).map((x) => [x.type, x.value]));
-      k = [DOW[p.weekday] ?? 0, Number(p.hour) % 24];
-      memo.set(hourStart, k);
-    }
-    const c = grid[k[0]][k[1]];
-    c.calls += Number(b.calls) || 0;
-    c.cost += Number(b.cost) || 0;
+/** Fold hourly rows ({h, calls, cost, tokens}) into totals per local date ("YYYY-MM-DD" in timeZone). */
+export function foldHeatDays(hourly, timeZone) {
+  const f = new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || undefined, year: "numeric", month: "2-digit", day: "2-digit" });
+  const days = new Map();
+  for (const r of hourly || []) {
+    const d = f.format(new Date(Number(r.h) * 3600000));
+    const c = days.get(d) || { calls: 0, cost: 0, tokens: 0 };
+    c.calls += Number(r.calls) || 0;
+    c.cost += Number(r.cost) || 0;
+    c.tokens += Number(r.tokens) || 0;
+    days.set(d, c);
   }
-  return grid;
+  return days;
 }
 
-function heatmap(grid, t, tz) {
-  const max = Math.max(0, ...grid.flat().map((c) => c.calls));
-  const dow = t("dow").split(",");
-  const shade = (n) => (n > 0 && max > 0 ? Math.round(12 + 88 * (n / max)) : 0);
-  const cells = grid.map((row, d) => `<span class="hl">${esc(dow[d])}</span>` + row.map((c, h) => {
-    const p = shade(c.calls);
-    return `<i${p ? ` style="background:color-mix(in srgb,var(--accent) ${p}%,var(--line-2))"` : ""} title="${esc(t("heatTip", { d: dow[d], h: String(h).padStart(2, "0"), n: fmtInt(c.calls), c: fmtCost(c.cost) }))}"></i>`;
-  }).join("")).join("");
-  const hours = `<span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hh">${h % 6 === 0 || h === 23 ? h : ""}</span>`).join("")}`;
-  const legend = [0, 25, 50, 75, 100].map((p) => `<i style="background:${p ? `color-mix(in srgb,var(--accent) ${p}%,var(--line-2))` : "var(--line-2)"}"></i>`).join("");
-  return `<div class="chart-head"><span>${esc(t("heatH"))}</span><span>${esc(tz || t("hostTz"))}</span></div>
-<div class="heat">${cells}${hours}</div><div class="heat-legend">${esc(t("less"))}${legend}${esc(t("more"))}</div>`;
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** The last 53 weeks as a weekday × week grid, one cell per day, like magpie's usage heatmap. */
+function dayHeatmap(days, { q, t, T, lang, tz, now }) {
+  const today = Date.parse(fmtTime(now, tz).slice(0, 10) + "T00:00:00Z");
+  const back = today - (HEAT_DAYS - 7) * 86400000;
+  const start = back - ((new Date(back).getUTCDay() + 6) % 7) * 86400000; // that week's Monday
+  const metric = q.hm;
+  const val = (c) => (c ? c[metric] : 0);
+  const nz = [...days.entries()].filter(([d, c]) => d >= isoDay(start) && val(c) > 0).map(([, c]) => val(c)).sort((a, b) => a - b);
+  const cut = [0.25, 0.5, 0.75].map((p) => nz[Math.floor(p * nz.length)] ?? Infinity);
+  const level = (v) => (v <= 0 ? 0 : v < cut[0] ? 1 : v < cut[1] ? 2 : v < cut[2] ? 3 : 4);
+  const dateF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "short" });
+  const monF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", month: "short" });
+  const wdF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", weekday: "short" });
+  const weeks = Math.floor((today - start) / 604800000) + 1;
+  let out = [0, 2, 4, 6].map((r) => `<span class="wd" style="grid-area:${r + 2}/1">${esc(wdF.format(new Date(start + r * 86400000)))}</span>`).join("");
+  const months = [];
+  for (let ms = start, i = 0; ms <= today; ms += 86400000, i++) {
+    const d = isoDay(ms), col = Math.floor(i / 7) + 2, c = days.get(d);
+    if (d.endsWith("-01") || i === 0) months.push([col, ms]);
+    const tip = `${dateF.format(new Date(ms))}\n${t("heatDayTip", { t: fmtTok(c?.tokens || 0), n: fmtInt(c?.calls || 0), c: fmtCost(c?.cost || 0) })}`;
+    out += `<i class="l${level(val(c))}" style="grid-area:${(i % 7) + 2}/${col}" title="${esc(tip)}"></i>`;
+  }
+  // A month label sits over the week it starts in and runs to the next label; drop one that would be cramped.
+  const labels = months.filter(([col], k) => (months[k + 1] ? months[k + 1][0] : weeks + 2) - col >= 2);
+  out += labels.map(([col, ms], k) => `<span class="mo" style="grid-area:1/${col}/2/${labels[k + 1] ? labels[k + 1][0] : weeks + 2}">${esc(monF.format(new Date(ms)))}</span>`).join("");
+  const seg = HEAT_METRICS.map((m) => `<a class="${m === metric ? "on" : ""}" href="${esc(href(q, { hm: m, page: q.page }))}">${T(`hm.${m}`)}</a>`).join("");
+  return `<div class="heat-head"><div><div class="ht">${T("heatTitle")}</div><div class="hs">${T("heatSub", { n: weeks })}</div></div><nav class="seg">${seg}</nav></div>
+<div class="heat-scroll"><div class="heat-grid" role="img" aria-label="${T("heatTitle")}" style="--wk:${weeks}">${out}</div></div>
+<div class="heat-legend">${T("less")}${[0, 1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join("")}${T("more")}</div>`;
 }
 
 function fmtDur(ms) {
@@ -332,6 +347,7 @@ details.menu summary{list-style:none;cursor:pointer}
 details.menu summary::-webkit-details-marker{display:none}
 details.menu .pop{position:absolute;z-index:5;right:0;top:calc(100% + 4px);min-width:220px;max-height:360px;overflow:auto;padding:4px;border-radius:10px;background:var(--card);box-shadow:0 12px 32px rgba(0,0,0,.35),0 0 0 .5px var(--line)}
 details.menu .pop a{display:flex;justify-content:space-between;gap:12px;padding:5px 8px;border-radius:6px;color:var(--fg-2)}
+details.menu .pop a span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details.menu .pop a:hover{background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg)}
 details.menu .pop a.on{background:var(--accent-soft);color:var(--accent)}
 .meta{font-size:12px;color:var(--muted);margin:-4px 0 12px}
@@ -388,16 +404,21 @@ form.pop input[type=date]{font:inherit;color:var(--fg);background:var(--bg);bord
 form.pop button{grid-column:1/-1;justify-self:end;font:inherit;border:0;border-radius:6px;padding:4px 12px;background:var(--accent);color:var(--accent-fg);cursor:pointer}
 .tabs a{padding:4px 14px;font-size:13px}
 .filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.filters .menu summary.btn{white-space:nowrap}
+.filters .menu summary.btn{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
 form.search{display:inline-flex;gap:6px}
 form.search input{font:inherit;font-size:12.5px;color:var(--fg);background:var(--card);border:0;box-shadow:0 0 0 .5px var(--line);border-radius:6px;padding:4px 9px;width:240px}
 form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padding:3px 10px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg-2);cursor:pointer}
 .rmenu{display:none}
-.heat{display:grid;grid-template-columns:34px repeat(24,1fr);gap:3px;align-items:center}
-.heat i{display:block;height:18px;border-radius:3px;background:var(--line-2)}
-.heat i:hover{outline:1.5px solid var(--fg-2)}
-.heat .hl{font-size:10.5px;color:var(--muted)}
-.heat .hh{font-size:10px;color:var(--muted);text-align:left}
+.heat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.heat-head .ht{font-size:13px;font-weight:600;color:var(--fg)}
+.heat-head .hs{font-size:11.5px;color:var(--muted);margin-top:2px}
+.heat-scroll{overflow-x:auto;direction:rtl}
+.heat-grid{direction:ltr;display:grid;grid-template-columns:26px repeat(var(--wk),minmax(11px,1fr));grid-template-rows:14px repeat(7,auto);gap:3px;min-width:min-content}
+.heat-grid i{display:block;aspect-ratio:1;border-radius:3px}
+.heat-grid i:hover{outline:1.5px solid var(--fg-2)}
+.heat-grid .wd,.heat-grid .mo{font-size:10px;color:var(--muted);line-height:14px;white-space:nowrap}
+.heat-grid .wd{align-self:center}
+.l0{background:var(--line-2)}.l1{background:color-mix(in srgb,var(--accent) 28%,var(--line-2))}.l2{background:color-mix(in srgb,var(--accent) 50%,var(--line-2))}.l3{background:color-mix(in srgb,var(--accent) 74%,var(--line-2))}.l4{background:var(--accent)}
 .heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:10.5px;color:var(--muted);margin-top:8px}
 .heat-legend i{display:inline-block;width:11px;height:11px;border-radius:2px}
 .tw{overflow-x:auto}
@@ -420,10 +441,13 @@ body{padding:10px 10px 24px}
 .rseg{display:none}.rmenu{display:block}
 .rmenu summary{font-size:15px;font-weight:600;color:var(--fg);padding:2px 0}
 .rmenu .pop{left:0;right:auto}
+.filters{position:relative}
+.filters details.menu{position:static;min-width:0;flex:1 1 0}
+.filters details.menu summary.btn{display:block;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.filters details.menu .pop{left:0;right:0;min-width:0;max-height:60vh}
 form.search{width:100%}form.search input{flex:1;width:auto}
 .stats.s3{grid-template-columns:repeat(2,1fr)}
 .grid2{grid-template-columns:1fr}
-.heat{grid-template-columns:28px repeat(24,1fr);gap:2px}
 table.rows{min-width:0}table.rows thead{display:none}
 table.rows tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding:9px 12px;border-bottom:1px solid var(--line-2)}
 table.rows tr:last-child{border-bottom:0}
@@ -433,11 +457,12 @@ table.rows td[data-l]::before{content:attr(data-l) " ";color:var(--muted);font-s
 table.rows td>div{display:inline}
 table.rows td .sub{display:inline;margin-left:6px}
 table.rows tbody tr:hover td{background:none}
-.heat i{height:auto;aspect-ratio:1;border-radius:2px}
+.heat-grid{grid-template-columns:24px repeat(var(--wk),11px);gap:2px}
+.heat-grid i{border-radius:2px}
 }
 `;
 
-export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null }) {
+export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null, hours = null }) {
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
@@ -471,16 +496,16 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const rangeSeg = `<nav class="seg rseg" aria-label="Range">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</nav>`;
   const rangeMenu = `<details class="menu rmenu"><summary>${esc(q.range === "custom" ? customLabel : t(`range.${q.range}`))} ▾</summary><div class="pop">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</div></details>`;
   const tabs = `<nav class="seg tabs" aria-label="View">${VIEWS.map((v) => `<a class="${v === q.view ? "on" : ""}" href="${esc(href(q, { view: v }))}">${T(`tab.${v}`)}</a>`).join("")}</nav>`;
-  const menu = (text, items) => `<details class="menu"><summary class="btn">${esc(text)} ▾</summary><div class="pop">${items.map(([on, link, name, n]) => `<a class="${on ? "on" : ""}" href="${esc(link)}"><span>${esc(name)}</span><span class="muted">${n == null ? "" : fmtInt(n)}</span></a>`).join("")}</div></details>`;
+  const menu = (text, items) => `<details class="menu"><summary class="btn">${esc(text)} ▾</summary><div class="pop">${items.map(([on, link, name, n]) => `<a class="${on ? "on" : ""}" href="${esc(link)}"><span>${esc(name)}</span></a>`).join("")}</div></details>`;
   const agents = meta.agents || [];
   const agentName = (k) => (agents.find((a) => a.key === k) || {}).name || k;
-  const agentMenu = menu(q.agent ? agentName(q.agent) : t("allAgents"), [[!q.agent, href(q, { agent: "" }), t("allAgents"), null], ...agents.map((a) => [a.key === q.agent, href(q, { agent: a.key }), a.name || a.key, a.calls])]);
+  const agentMenu = menu(q.agent ? agentName(q.agent) : t("allAgents"), [[!q.agent, href(q, { agent: "" }), t("allAgents"), null], ...agents.map((a) => [a.key === q.agent, href(q, { agent: a.key }), a.name || a.key])]);
   const modelMenu = menu(q.model || t("allModels"), [[!q.model, href(q, { model: "" }), t("allModels"), null], ...meta.models.map((m) => [m === q.model, href(q, { model: m }), m, null])]);
   // Links in a <details> menu, not a form or script: works in a sandboxed frame.
   const machines = health.filter((h) => h.calls > 0 || h.reporting).sort((a, b) => b.calls - a.calls);
   const machineMenu = `<details class="menu"><summary class="btn">${q.computer ? esc(label(q.computer)) : T("allMachines")} ▾</summary><div class="pop">
-<a class="${q.computer ? "" : "on"}" href="${esc(href(q, { computer: "" }))}"><span>${T("allMachines")}</span><span class="muted">${fmtInt(meta.calls)}</span></a>
-${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href="${esc(href(q, { computer: h.computer }))}"><span>${esc(label(h.computer))}</span><span class="muted">${fmtInt(h.calls)}</span></a>`).join("")}
+<a class="${q.computer ? "" : "on"}" href="${esc(href(q, { computer: "" }))}"><span>${T("allMachines")}</span></a>
+${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href="${esc(href(q, { computer: h.computer }))}"><span>${esc(label(h.computer))}</span></a>`).join("")}
 </div></details>`;
 
   const own = view.byComputer.filter((r) => !r.computer.startsWith("via:"));
@@ -498,9 +523,8 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
     else if (h.reporting) dot += " ok";
     else if (isVia) { dot += " via"; tag = `<span class="tag" title="${T("viaGatewayTip")}">${T("viaGateway")}</span>`; }
     else if (!h.self) tag = `<span class="tag" title="${T("syncOnlyTip")}">${T("syncOnly")}</span>`;
-    const idText = isVia ? "" : r.computer.slice(0, 8);
     return `<tr><td><div class="name"><span class="${dot}"></span><a href="${esc(href(q, { computer: r.computer }))}">${esc(label(r.computer))}</a>${tag}</div></td>
-<td class="id">${esc(idText)}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxCost)}</td>
+<td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxCost)}</td>
 <td class="n muted">${esc(fmtTime(h.firstCall, tz).slice(0, 10))}</td><td class="n" title="${esc(fmtTime(h.lastCall, tz))}">${esc(ago(h.lastCall, now, t))}</td><td class="n muted" title="${esc(fmtTime(h.lastPush, tz))}">${h.lastPush ? esc(ago(h.lastPush, now, t)) : "—"}</td></tr>`;
   }).join("");
 
@@ -531,6 +555,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
     const next = b < total ? `<a class="btn" href="${esc(href(q, { page: q.page + 1 }))}">${T("next")}</a>` : `<span class="btn">${T("next")}</span>`;
     return `<div class="pager">${prev}<span>${T("pageOf", { a: fmtInt(a), b: fmtInt(b), n: fmtInt(total) })}</span>${next}</div>`;
   };
+  const heat = hours ? dayHeatmap(foldHeatDays(hours, tz), { q, t, T, lang, tz, now }) : "";
   let body;
   if (q.view === "requests" && extra) {
     const statusTag = (r) => r.kind === "log" ? `<span class="st log">${T("stLog")}</span>`
@@ -552,8 +577,8 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
 <div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
 </div>
-<div class="filters"><nav class="seg"><a class="${q.fail ? "" : "on"}" href="${esc(href(q, { fail: false }))}">${T("statusAll")}</a><a class="${q.fail ? "on" : ""}" href="${esc(href(q, { fail: true }))}">${T("statusFail")}</a></nav>
-<form class="search" method="get" action="">${hiddenS}<input type="search" name="s" value="${esc(q.search)}" placeholder="${T("searchPh")}"><button type="submit">${T("go")}</button></form></div>
+${heat ? `<div class="card pad">${heat}</div>` : ""}
+<div class="filters"><form class="search" method="get" action="">${hiddenS}<input type="search" name="s" value="${esc(q.search)}" placeholder="${T("searchPh")}"><button type="submit">${T("go")}</button></form></div>
 ${tw(`<table class="rows"><thead><tr><th>${T("thTime")}</th><th>${T("thAgent")}</th><th>${T("thModel")}</th><th class="n">${T("thTok")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thLatency")}</th><th class="n">${T("thStatus")}</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">${T("noRequests")}</td></tr>`}</tbody></table>`)}
 ${pager(extra.total, PAGE_SIZE.requests)}
 ${speedRows ? `<div class="sec"><h2>${T("speedH")}</h2></div>${tw(`<table><thead><tr><th>${T("thModel")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thSpeed")}</th><th class="n">${T("thTtft")}</th></tr></thead><tbody>${speedRows}</tbody></table>`)}` : ""}`;
@@ -583,9 +608,9 @@ ${pager(extra.total, PAGE_SIZE.sessions)}
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("calls")}</div><div class="s">${esc(machinesText + colText)}${span ? ` · ${esc(span)}` : ""}</div></div>
 </div>
 <div class="card pad">${chart(slots, t, t(hourly ? "perHour" : "perDay"))}</div>
-<div class="card pad">${heatmap(foldHeat(view.buckets, tz), t, tz)}</div>
+<div class="card pad">${heat}</div>
 <div class="sec"><h2>${T("machines")}</h2><span><span class="dot ok" style="display:inline-block"></span> ${T("reporting")}&nbsp;&nbsp;<span class="dot" style="display:inline-block"></span> ${T("syncOnly")}</span></div>
-<div class="card tw"><table><thead><tr><th>${T("thMachine")}</th><th>${T("thId")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead><tbody>${machineRows || `<tr><td colspan="8" class="empty">${T("noData")}</td></tr>`}</tbody></table></div>
+<div class="card tw"><table><thead><tr><th>${T("thMachine")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead><tbody>${machineRows || `<tr><td colspan="7" class="empty">${T("noData")}</td></tr>`}</tbody></table></div>
 ${colleagues.length ? `<div class="sec"><h2>${T("colleaguesH")}</h2><span>${T("colleaguesSub", { c: fmtCost(colCost) })}</span></div>
 <div class="card tw"><table><thead><tr><th>${T("clientHost")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th></tr></thead><tbody>${colleagueRows}</tbody></table></div>` : ""}
 <div class="grid2">

@@ -193,6 +193,14 @@ export function queryView(db, filter) {
   return { totals, buckets, byComputer, byModel, byProvider, byAgent };
 }
 
+/** Calls, cost and tokens (cache included, like magpie's heatmap) per UTC hour; render.mjs folds them into local days. */
+export function queryHourly(db, filter) {
+  const w = where(filter);
+  return db.query(`SELECT ts/3600000 h, count(*) calls, COALESCE(sum(cost),0) cost,
+    COALESCE(sum(COALESCE(in_tok,0)+COALESCE(out_tok,0)+COALESCE(cache_read,0)+COALESCE(cache_write,0)),0) tokens
+    FROM calls ${w.sql} GROUP BY h`).all(...w.params);
+}
+
 /** One page of calls, newest first. */
 export function queryRequests(db, filter, { limit = 100, offset = 0 } = {}) {
   const w = where(filter);
