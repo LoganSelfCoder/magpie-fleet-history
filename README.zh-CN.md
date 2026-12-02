@@ -5,7 +5,7 @@
 <p align="center">一个 <a href="https://usemagpie.ai">magpie</a> 插件：把每台机器的逐条用量<b>长期保存</b>下来，在一台机器上汇总查看。</p>
 
 <p align="center">
-  <img alt="version 0.1.0" src="https://img.shields.io/badge/version-0.1.0-blue?style=flat-square">
+  <img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
   <img alt="magpie plugin" src="https://img.shields.io/badge/magpie-plugin-555?style=flat-square">
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black">
@@ -50,7 +50,7 @@ magpie plugin add ./magpie-fleet-history
 
 在 magpie 里填写插件选项（字段含义见英文 README）。上报端填 `"role": "reporter"`，汇总端填 `"aggregator"` 或 `"both"`。`repo` 填私有归档仓库 `owner/name`。
 
-经 magpie 网关转发的调用带有客户端主机名。主机名和某台机器的 `deviceName` 相同时，算到那台机器名下；不同的可以在汇总端用 `hostAliases`（如 `{"客户端主机名": "Mac"}`）指定。对不上任何机器的主机名单独列在 **Colleagues（同事）** 一栏。
+经 magpie 网关转发的调用带有客户端主机名。每台上报端会把本机主机名写进自己的 `meta.json`，汇总端据此自动把转发调用算到发起的那台机器名下，不用任何配置（和 `deviceName` 相同也能对上，`.local` 后缀会忽略）。仍然对不上的，可以在汇总端用 `hostAliases`（如 `{"客户端主机名": "Mac"}`）指定。对不上任何机器的主机名单独列在 **Colleagues（同事）** 一栏。
 
 ## 令牌
 

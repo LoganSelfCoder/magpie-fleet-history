@@ -1,6 +1,6 @@
 {
   "name": "magpie-fleet-history",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Long-term, per-call usage archive for several magpie machines: each machine reports its full ledger to a private GitHub repo, one aggregator shows it all.",
   "type": "module",
   "main": "./index.mjs",

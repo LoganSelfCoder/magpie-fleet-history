@@ -166,6 +166,22 @@ describe("aggregator", () => {
     expect(by["via:BOX-B-HOSTNAME"]).toBeUndefined();
   });
 
+  test("forwarded calls match a reporter's published host name and this machine's own host", async () => {
+    gh.put(`archive/${OTHER}/meta.json`, JSON.stringify({ deviceName: "box-b", hostName: "Box-B-Host.local", lastPushAt: new Date().toISOString() }));
+    gh.put(`archive/${OTHER}/2026/2026-06-07.jsonl`, JSON.stringify(row({ t: day(7), response_id: "msg_1" })) + "\n");
+    feed.add(
+      row({ t: day(7, 13), response_id: "msg_2", via: "BOX-B-HOST" }),
+      row({ t: day(7, 14), response_id: "msg_3", via: "gw-host.local" }),
+      row({ t: day(7, 15), response_id: "msg_4", via: "someone-pc" }),
+    );
+    const db = openStore(dir);
+    await runAggregator({ db, gh: client(), prefix: "archive", base: feed.base, identity, hostName: "GW-Host" });
+    const by = Object.fromEntries(queryView(db, {}).byComputer.map((x) => [x.computer, x.calls]));
+    expect(by[OTHER]).toBe(2);
+    expect(by[SELF]).toBe(1);
+    expect(by["via:someone-pc"]).toBe(1);
+  });
+
   test("works without a repo (feed only) and survives an archive error", async () => {
     feed.add(row({ t: day(9) }));
     const db = openStore(dir);

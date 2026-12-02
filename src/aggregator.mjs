@@ -1,5 +1,6 @@
 // Aggregator role: import the archive repo (changed blobs only) and the local
 // feed (all computers) into the store, then rebuild the deduplicated calls.
+import os from "node:os";
 import { pageFeed } from "./feed.mjs";
 import { importArchiveFile, importFeedPage, kvGet, kvSet, rebuildCalls, upsertDevice } from "./store.mjs";
 
@@ -62,17 +63,18 @@ export async function importFeed({ db, base, selfId, fetchImpl }) {
 }
 
 /** One aggregator run. Each part fails on its own; calls are rebuilt when anything changed. */
-export async function runAggregator({ db, gh, prefix, base, identity, fetchImpl, hostAliases = {}, log = () => {}, now = () => new Date() }) {
+export async function runAggregator({ db, gh, prefix, base, identity, fetchImpl, hostAliases = {}, hostName = os.hostname(), log = () => {}, now = () => new Date() }) {
   const out = { archive: null, feed: null, errors: [] };
   upsertDevice(db, identity.id, identity.name, null);
   if (gh) {
     try { out.archive = await importArchive({ db, gh, prefix, log }); } catch (e) { out.errors.push(`archive: ${e.message}`); }
   }
   try { out.feed = await importFeed({ db, base, selfId: identity.id, fetchImpl }); } catch (e) { out.errors.push(`feed: ${e.message}`); }
-  const aliasKey = JSON.stringify(Object.entries(hostAliases).sort());
+  const selfHosts = hostName ? { [hostName]: identity.id } : {};
+  const aliasKey = JSON.stringify([Object.entries(hostAliases).sort(), selfHosts]);
   const changed = (out.archive?.files || 0) + (out.feed?.rows || 0) > 0 || !kvGet(db, "builtAt") || kvGet(db, "aliasKey") !== aliasKey;
   if (changed) {
-    rebuildCalls(db, hostAliases);
+    rebuildCalls(db, hostAliases, selfHosts);
     kvSet(db, "aliasKey", aliasKey);
     kvSet(db, "builtAt", now().toISOString());
   }

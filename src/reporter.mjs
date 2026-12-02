@@ -5,6 +5,7 @@
 // higher seq wins), the feed cursor, and which day files are dirty. The cursor
 // is saved in the same transaction as the rows, so a failed push loses nothing:
 // the dirty days are pushed on the next run.
+import os from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
 import { pageFeed, utcDay } from "./feed.mjs";
@@ -146,11 +147,14 @@ export async function runReporter({ db, base, gh, prefix, identity, fetchImpl, l
     result.files = p.files;
     const s = reporterSummary(db);
     const lastMeta = kvGet(db, "metaPushedAt");
-    const metaDue = p.files > 0 || !lastMeta || now() - new Date(lastMeta) > META_HEARTBEAT_MS;
+    const hostName = os.hostname();
+    const metaStamp = `${VERSION} ${hostName}`;
+    const metaDue = p.files > 0 || !lastMeta || now() - new Date(lastMeta) > META_HEARTBEAT_MS || kvGet(db, "metaStamp") !== metaStamp;
     if (metaDue) {
       const meta = {
         computerId: identity.id,
         deviceName: identity.name,
+        hostName,
         identitySource: identity.source,
         plugin: "magpie-fleet-history",
         version: VERSION,
@@ -162,6 +166,7 @@ export async function runReporter({ db, base, gh, prefix, identity, fetchImpl, l
       };
       await gh.commitFiles([{ path: `${prefix}/${identity.id}/meta.json`, content: JSON.stringify(meta, null, 2) + "\n" }], `usage: ${identity.name || identity.id} meta`);
       kvSet(db, "metaPushedAt", now().toISOString());
+      kvSet(db, "metaStamp", metaStamp);
     }
     kvSet(db, "lastPushAt", now().toISOString());
     kvSet(db, "lastError", null);
