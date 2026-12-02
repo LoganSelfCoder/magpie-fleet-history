@@ -9,6 +9,9 @@ export const RANGES = [
   ["today", null], ["24h", 1], ["7d", 7], ["30d", 30], ["90d", 90], ["1y", 365], ["all", null], ["custom", null],
 ];
 const HOURLY = new Set(["today", "24h"]);
+export const VIEWS = ["overview", "requests", "sessions"];
+const SORTS = ["tokens", "cost", "calls", "recent"];
+export const PAGE_SIZE = { requests: 100, sessions: 50 };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE_RE.test(s || "") && Number.isFinite(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
 
@@ -37,7 +40,13 @@ export function parseQuery(params) {
   const computer = /^[a-z0-9:._-]{1,80}$/i.test(params.get("m") || "") ? params.get("m") : "";
   const model = (params.get("model") || "").slice(0, 200);
   const theme = ["dark", "light"].includes(params.get("theme")) ? params.get("theme") : "";
-  return { range, from, to, computer, model, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
+  const view = VIEWS.includes(params.get("v")) ? params.get("v") : "overview";
+  const agent = /^[a-z0-9._-]{1,60}$/i.test(params.get("a") || "") ? params.get("a") : "";
+  const fail = params.get("st") === "fail";
+  const search = (params.get("s") || "").trim().slice(0, 100);
+  const page = Math.min(10000, Math.max(0, Math.floor(Number(params.get("p")) || 0)));
+  const sort = SORTS.includes(params.get("ss")) ? params.get("ss") : "tokens";
+  return { view, range, from, to, computer, model, agent, fail, search, page, sort, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
 /**
@@ -110,9 +119,11 @@ export function sinceFor(range, now = Date.now(), timeZone = "") {
 /** Page language: the "language" option if set, else magpie's (?lang=), else English. */
 export const pageLang = (q, options = {}) => pickLang(options.language) || q.lang || "en";
 
+// Any link that changes something other than the page starts at page 0.
 function href(q, patch = {}) {
   const p = new URLSearchParams();
-  const m = { ...q, ...patch };
+  const m = { ...q, page: 0, ...patch };
+  if (m.view && m.view !== "overview") p.set("v", m.view);
   if (m.range && m.range !== "30d") p.set("range", m.range);
   if (m.range === "custom") {
     if (m.from) p.set("from", m.from);
@@ -120,6 +131,11 @@ function href(q, patch = {}) {
   }
   if (m.computer) p.set("m", m.computer);
   if (m.model) p.set("model", m.model);
+  if (m.agent) p.set("a", m.agent);
+  if (m.fail) p.set("st", "fail");
+  if (m.search) p.set("s", m.search);
+  if (m.page) p.set("p", String(m.page));
+  if (m.sort && m.sort !== "tokens") p.set("ss", m.sort);
   if (m.theme) p.set("theme", m.theme);
   if (m.tk) p.set("tk", m.tk);
   if (m.back) p.set("back", m.back);
@@ -217,6 +233,56 @@ function fmtTime(ms, timeZone) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || undefined, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ms));
 }
 
+/** Calls per weekday × hour in timeZone, from the 15-minute buckets. */
+export function foldHeat(buckets, timeZone) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: timeZone || undefined, weekday: "short", hour: "2-digit", hourCycle: "h23" });
+  const DOW = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 };
+  const grid = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ calls: 0, cost: 0 })));
+  const memo = new Map();
+  for (const b of buckets) {
+    const hourStart = Math.floor((Number(b.b) * 900000) / 3600000);
+    let k = memo.get(hourStart);
+    if (!k) {
+      const p = Object.fromEntries(f.formatToParts(new Date(hourStart * 3600000)).map((x) => [x.type, x.value]));
+      k = [DOW[p.weekday] ?? 0, Number(p.hour) % 24];
+      memo.set(hourStart, k);
+    }
+    const c = grid[k[0]][k[1]];
+    c.calls += Number(b.calls) || 0;
+    c.cost += Number(b.cost) || 0;
+  }
+  return grid;
+}
+
+function heatmap(grid, t, tz) {
+  const max = Math.max(0, ...grid.flat().map((c) => c.calls));
+  const dow = t("dow").split(",");
+  const shade = (n) => (n > 0 && max > 0 ? Math.round(12 + 88 * (n / max)) : 0);
+  const cells = grid.map((row, d) => `<span class="hl">${esc(dow[d])}</span>` + row.map((c, h) => {
+    const p = shade(c.calls);
+    return `<i${p ? ` style="background:color-mix(in srgb,var(--accent) ${p}%,var(--line-2))"` : ""} title="${esc(t("heatTip", { d: dow[d], h: String(h).padStart(2, "0"), n: fmtInt(c.calls), c: fmtCost(c.cost) }))}"></i>`;
+  }).join("")).join("");
+  const hours = `<span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hh">${h % 6 === 0 || h === 23 ? h : ""}</span>`).join("")}`;
+  const legend = [0, 25, 50, 75, 100].map((p) => `<i style="background:${p ? `color-mix(in srgb,var(--accent) ${p}%,var(--line-2))` : "var(--line-2)"}"></i>`).join("");
+  return `<div class="chart-head"><span>${esc(t("heatH"))}</span><span>${esc(tz || t("hostTz"))}</span></div>
+<div class="heat">${cells}${hours}</div><div class="heat-legend">${esc(t("less"))}${legend}${esc(t("more"))}</div>`;
+}
+
+function fmtDur(ms) {
+  const m = Math.round((Number(ms) || 0) / 60000);
+  if (m < 1) return "<1m";
+  return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor((m % 1440) / 60)}h`;
+}
+
+function fmtMs(ms) {
+  ms = Number(ms) || 0;
+  if (!ms) return "—";
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+}
+
+/** Cards on a phone, a table elsewhere: the table scrolls sideways when it does not fit. */
+const tw = (inner) => `<div class="card tw">${inner}</div>`;
+
 /** Per-machine health from the store's metadata. */
 export function machineHealth(meta, { staleHours, now, selfId }) {
   const names = new Map(meta.devices.map((d) => [d.computer, d]));
@@ -308,6 +374,8 @@ tbody tr:hover td{background:color-mix(in srgb,var(--fg) 3%,transparent)}
 .share i{display:block;height:100%;background:var(--accent);border-radius:2px}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px}
 .grid2 .card{margin:0}
+.grid2>div{min-width:0}
+.grid2 td:first-child{overflow-wrap:anywhere}
 .note{padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:12.5px;background:var(--accent-soft);color:var(--accent)}
 .note.bad{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
 .empty{padding:28px 0;text-align:center;color:var(--muted)}
@@ -318,9 +386,58 @@ tbody tr:hover td{background:color-mix(in srgb,var(--fg) 3%,transparent)}
 details.menu form.pop{left:0;right:auto;display:grid;grid-template-columns:auto 1fr;gap:8px 10px;align-items:center;padding:10px 12px;min-width:240px;font-size:12.5px;color:var(--fg-2)}
 form.pop input[type=date]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:3px 6px}
 form.pop button{grid-column:1/-1;justify-self:end;font:inherit;border:0;border-radius:6px;padding:4px 12px;background:var(--accent);color:var(--accent-fg);cursor:pointer}
+.tabs a{padding:4px 14px;font-size:13px}
+.filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filters .menu summary.btn{white-space:nowrap}
+form.search{display:inline-flex;gap:6px}
+form.search input{font:inherit;font-size:12.5px;color:var(--fg);background:var(--card);border:0;box-shadow:0 0 0 .5px var(--line);border-radius:6px;padding:4px 9px;width:240px}
+form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padding:3px 10px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg-2);cursor:pointer}
+.rmenu{display:none}
+.heat{display:grid;grid-template-columns:34px repeat(24,1fr);gap:3px;align-items:center}
+.heat i{display:block;height:18px;border-radius:3px;background:var(--line-2)}
+.heat i:hover{outline:1.5px solid var(--fg-2)}
+.heat .hl{font-size:10.5px;color:var(--muted)}
+.heat .hh{font-size:10px;color:var(--muted);text-align:left}
+.heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:10.5px;color:var(--muted);margin-top:8px}
+.heat-legend i{display:inline-block;width:11px;height:11px;border-radius:2px}
+.tw{overflow-x:auto}
+.tw table{min-width:640px}
+.st{font-size:10.5px;padding:0 6px;border-radius:4px;white-space:nowrap}
+.st.ok{color:var(--green);background:color-mix(in srgb,var(--green) 12%,transparent)}
+.st.bad{color:var(--red);background:color-mix(in srgb,var(--red) 14%,transparent)}
+.st.log,.st.cx{color:var(--muted);background:color-mix(in srgb,var(--fg) 7%,transparent)}
+.sub{font-size:11.5px;color:var(--muted);margin-top:1px}
+.mono{font:11.5px var(--code)}
+.pager{display:flex;justify-content:space-between;align-items:center;margin:-4px 2px 12px;font-size:12px;color:var(--muted)}
+.pager span.btn{opacity:.4}
+.stats.s3{grid-template-columns:repeat(3,1fr)}
+td .red{color:var(--red)}
+@media (max-width:640px){
+body{padding:10px 10px 24px}
+.top .tabs{display:flex;width:100%;order:-1}.top .tabs a{flex:1;text-align:center}
+.top .sp{display:none}
+.top .synctext{display:none}
+.rseg{display:none}.rmenu{display:block}
+.rmenu summary{font-size:15px;font-weight:600;color:var(--fg);padding:2px 0}
+.rmenu .pop{left:0;right:auto}
+form.search{width:100%}form.search input{flex:1;width:auto}
+.stats.s3{grid-template-columns:repeat(2,1fr)}
+.grid2{grid-template-columns:1fr}
+.heat{grid-template-columns:28px repeat(24,1fr);gap:2px}
+table.rows{min-width:0}table.rows thead{display:none}
+table.rows tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding:9px 12px;border-bottom:1px solid var(--line-2)}
+table.rows tr:last-child{border-bottom:0}
+table.rows td{display:block;padding:0;border:0;text-align:left}
+table.rows td.w{flex-basis:100%}
+table.rows td[data-l]::before{content:attr(data-l) " ";color:var(--muted);font-size:11px}
+table.rows td>div{display:inline}
+table.rows td .sub{display:inline;margin-left:6px}
+table.rows tbody tr:hover td{background:none}
+.heat i{height:auto;aspect-ratio:1;border-radius:2px}
+}
 `;
 
-export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "" }) {
+export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null }) {
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
@@ -346,11 +463,19 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const hidden = [...keep].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
   const today = dayKeyFn(tz)(now);
   const customLabel = q.range === "custom" ? `${q.from || "…"} → ${q.to || "…"}` : t("range.custom");
-  const custom = `<details class="menu${q.range === "custom" ? " on" : ""}"><summary>▦ ${esc(customLabel)}</summary><form class="pop" method="get" action="">${hidden}<input type="hidden" name="range" value="custom">
+  const custom = `<details class="menu cust${q.range === "custom" ? " on" : ""}"><summary class="btn">▦ ${esc(customLabel)}</summary><form class="pop" method="get" action="">${hidden}<input type="hidden" name="range" value="custom">
 <label for="r-from">${T("from")}</label><input id="r-from" type="date" name="from" value="${esc(q.from)}" max="${esc(today)}">
 <label for="r-to">${T("to")}</label><input id="r-to" type="date" name="to" value="${esc(q.to || today)}" max="${esc(today)}">
 <button type="submit">${T("apply")}</button></form></details>`;
-  const rangeSeg = RANGES.filter(([k]) => k !== "custom").map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("") + custom;
+  const fixed = RANGES.filter(([k]) => k !== "custom");
+  const rangeSeg = `<nav class="seg rseg" aria-label="Range">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</nav>`;
+  const rangeMenu = `<details class="menu rmenu"><summary>${esc(q.range === "custom" ? customLabel : t(`range.${q.range}`))} ▾</summary><div class="pop">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</div></details>`;
+  const tabs = `<nav class="seg tabs" aria-label="View">${VIEWS.map((v) => `<a class="${v === q.view ? "on" : ""}" href="${esc(href(q, { view: v }))}">${T(`tab.${v}`)}</a>`).join("")}</nav>`;
+  const menu = (text, items) => `<details class="menu"><summary class="btn">${esc(text)} ▾</summary><div class="pop">${items.map(([on, link, name, n]) => `<a class="${on ? "on" : ""}" href="${esc(link)}"><span>${esc(name)}</span><span class="muted">${n == null ? "" : fmtInt(n)}</span></a>`).join("")}</div></details>`;
+  const agents = meta.agents || [];
+  const agentName = (k) => (agents.find((a) => a.key === k) || {}).name || k;
+  const agentMenu = menu(q.agent ? agentName(q.agent) : t("allAgents"), [[!q.agent, href(q, { agent: "" }), t("allAgents"), null], ...agents.map((a) => [a.key === q.agent, href(q, { agent: a.key }), a.name || a.key, a.calls])]);
+  const modelMenu = menu(q.model || t("allModels"), [[!q.model, href(q, { model: "" }), t("allModels"), null], ...meta.models.map((m) => [m === q.model, href(q, { model: m }), m, null])]);
   // Links in a <details> menu, not a form or script: works in a sandboxed frame.
   const machines = health.filter((h) => h.calls > 0 || h.reporting).sort((a, b) => b.calls - a.calls);
   const machineMenu = `<details class="menu"><summary class="btn">${q.computer ? esc(label(q.computer)) : T("allMachines")} ▾</summary><div class="pop">
@@ -395,29 +520,90 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   const machinesText = active === 1 ? t("machines1") : t("machinesN", { n: fmtInt(active) });
   const colText = colleagues.length ? ` · ${colleagues.length === 1 ? t("colleagues1") : t("colleaguesN", { n: fmtInt(colleagues.length) })}` : "";
 
-  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${T("title")}</title><style>${STYLE}${tokenCss}</style></head><body>
-<div class="top"><nav class="seg" aria-label="Range">${rangeSeg}</nav>${machineMenu}<span class="sp"></span>
-<span class="muted" style="font-size:12px">${status.running ? T("syncing") : T("synced", { ago: ago(status.lastRunAt, now, t) })}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="${T("syncTitle")}">↻ ${T("sync")}</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="${T("settingsTitle")}">⚙ ${T("settings")}</a>` : ""}</div>
-${q.model ? `<div class="meta">${T("model")}<span class="chip">${esc(q.model)}<a href="${esc(href(q, { model: "" }))}" title="${T("clear")}">×</a></span></div>` : ""}
-${notice ? `<div class="note">${esc(notice)}</div>` : ""}
-${status.lastError ? `<div class="note bad">${T("lastProblem", { e: status.lastError })}</div>` : ""}
-${staleList.length ? `<div class="note bad">${T("staleNote", { h: options.staleHours, list: staleList.map((h) => label(h.computer)).join(", ") })}</div>` : ""}
-<div class="card stats">
+
+  const maxAgent = Math.max(0, ...(view.byAgent || []).map((r) => r.cost));
+  const agentRows = (view.byAgent || []).map((r) => `<tr><td><a href="${esc(href(q, { agent: r.key }))}">${esc(r.name || r.key || t("none"))}</a></td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxAgent)}</td></tr>`).join("")
+    || `<tr><td colspan="4" class="empty">—</td></tr>`;
+  const pager = (total, size) => {
+    if (total <= size) return "";
+    const a = q.page * size + 1, b = Math.min(total, (q.page + 1) * size);
+    const prev = q.page > 0 ? `<a class="btn" href="${esc(href(q, { page: q.page - 1 }))}">${T("prev")}</a>` : `<span class="btn">${T("prev")}</span>`;
+    const next = b < total ? `<a class="btn" href="${esc(href(q, { page: q.page + 1 }))}">${T("next")}</a>` : `<span class="btn">${T("next")}</span>`;
+    return `<div class="pager">${prev}<span>${T("pageOf", { a: fmtInt(a), b: fmtInt(b), n: fmtInt(total) })}</span>${next}</div>`;
+  };
+  let body;
+  if (q.view === "requests" && extra) {
+    const statusTag = (r) => r.kind === "log" ? `<span class="st log">${T("stLog")}</span>`
+      : r.status === "499" ? `<span class="st cx">${T("stCanceled")}</span>`
+      : r.failed ? `<span class="st bad">${esc(r.status)}</span>` : `<span class="st ok">${esc(r.status || T("stOk"))}</span>`;
+    const rows = extra.rows.map((r) => `<tr><td class="muted" title="${esc(fmtTime(r.ts, tz))}">${esc(fmtTime(r.ts, tz).slice(5))}</td>
+<td><div>${esc(r.agentName || r.agent || "—")}</div><div class="sub">${esc(label(r.computer))}</div></td>
+<td class="w"><div><a href="${esc(href(q, { model: r.model }))}">${esc(r.model || "—")}</a></div><div class="sub">${esc(r.provider || "")}</div></td>
+<td class="n" data-l="${T("thTok")}">${fmtTok(r.input)} / ${fmtTok(r.output)}<div class="sub">${r.cacheRead ? fmtTok(r.cacheRead) : "—"}</div></td>
+<td class="n">${fmtCost(r.cost)}</td>
+<td class="n" data-l="${T("thLatency")}">${fmtMs(r.ms)}${r.ttft ? `<div class="sub">${T("ttftAvg", { t: fmtMs(r.ttft) })}</div>` : ""}</td>
+<td class="n">${statusTag(r)}</td></tr>`).join("");
+    const keepS = new URLSearchParams(href(q, { search: "" }).slice(1));
+    const hiddenS = [...keepS].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
+    const speedRows = (extra.speed || []).map((r) => `<tr><td>${esc(r.model)}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${r.tps ? T("tps", { n: Math.round(r.tps) }) : "—"}</td><td class="n">${fmtMs(r.ttft)}</td></tr>`).join("");
+    body = `<div class="card stats">
+<div><b>${fmtInt(tot.calls)}</b><div class="k">${T("requests")}</div><div class="s">${T("reqSub", { f: fmtInt(tot.failed), c: fmtInt(tot.canceled) })}</div></div>
+<div><b>${fmtMs(tot.avgMs)}</b><div class="k">${T("avgLatency")}</div><div class="s">${T("ttftAvg", { t: fmtMs(tot.avgTtft) })}</div></div>
+<div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
+<div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
+</div>
+<div class="filters"><nav class="seg"><a class="${q.fail ? "" : "on"}" href="${esc(href(q, { fail: false }))}">${T("statusAll")}</a><a class="${q.fail ? "on" : ""}" href="${esc(href(q, { fail: true }))}">${T("statusFail")}</a></nav>
+<form class="search" method="get" action="">${hiddenS}<input type="search" name="s" value="${esc(q.search)}" placeholder="${T("searchPh")}"><button type="submit">${T("go")}</button></form></div>
+${tw(`<table class="rows"><thead><tr><th>${T("thTime")}</th><th>${T("thAgent")}</th><th>${T("thModel")}</th><th class="n">${T("thTok")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thLatency")}</th><th class="n">${T("thStatus")}</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">${T("noRequests")}</td></tr>`}</tbody></table>`)}
+${pager(extra.total, PAGE_SIZE.requests)}
+${speedRows ? `<div class="sec"><h2>${T("speedH")}</h2></div>${tw(`<table><thead><tr><th>${T("thModel")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thSpeed")}</th><th class="n">${T("thTtft")}</th></tr></thead><tbody>${speedRows}</tbody></table>`)}` : ""}`;
+  } else if (q.view === "sessions" && extra) {
+    const rows = extra.rows.map((r) => `<tr><td class="w"><a class="mono" href="${esc(href(q, { view: "requests", search: r.session }))}" title="${esc(r.session)}">${esc(r.session.slice(0, 14))}</a><div class="sub">${esc(r.agentName || r.agent || "—")} · ${esc(label(r.computer))}</div></td>
+<td class="w">${esc(r.model || "—")}${r.models > 1 ? ` <span class="tag">+${r.models - 1}</span>` : ""}</td>
+<td class="n" data-l="${T("thCalls")}">${fmtInt(r.calls)}</td><td class="n" data-l="Token">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}</td>
+<td class="n" title="${esc(fmtTime(r.first, tz))} → ${esc(fmtTime(r.last, tz))}">${esc(ago(r.last, now, t))}<div class="sub">${esc(fmtDur(r.last - r.first))}</div></td></tr>`).join("");
+    const sorts = ["tokens", "cost", "calls", "recent"];
+    const sortKey = { tokens: "sortTokens", cost: "sortCost", calls: "sortCalls", recent: "sortRecent" };
+    const nSess = tot.sessions || 0;
+    body = `<div class="card stats">
+<div><b>${fmtInt(nSess)}</b><div class="k">${T("sessions")}</div><div class="s">${T("sessionsSub", { m: fmtTok(extra.median), p: fmtTok(extra.p90) })}</div></div>
+<div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
+<div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
+<div><b>${fmtInt(tot.calls)}</b><div class="k">${T("calls")}</div><div class="s">${nSess ? T("callsPerSession", { n: (tot.calls / nSess).toFixed(1) }) : "—"}</div></div>
+</div>
+<div class="filters"><nav class="seg">${sorts.map((k) => `<a class="${q.sort === k ? "on" : ""}" href="${esc(href(q, { sort: k }))}">${T(sortKey[k])}</a>`).join("")}</nav></div>
+${tw(`<table class="rows"><thead><tr><th>${T("thSession")}</th><th>${T("thModel")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thLast")}</th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="empty">${T("noSessions")}</td></tr>`}</tbody></table>`)}
+${pager(extra.total, PAGE_SIZE.sessions)}
+<div class="foot">${T("sessionsNote")}</div>`;
+  } else {
+    body = `<div class="card stats">
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
 <div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
 <div><b>${fmtTok(tot.cacheRead)}</b><div class="k">${T("cacheRead")}</div><div class="s">${esc(hit)} · ${T("write", { w: fmtTok(tot.cacheWrite) })}</div></div>
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("calls")}</div><div class="s">${esc(machinesText + colText)}${span ? ` · ${esc(span)}` : ""}</div></div>
 </div>
 <div class="card pad">${chart(slots, t, t(hourly ? "perHour" : "perDay"))}</div>
+<div class="card pad">${heatmap(foldHeat(view.buckets, tz), t, tz)}</div>
 <div class="sec"><h2>${T("machines")}</h2><span><span class="dot ok" style="display:inline-block"></span> ${T("reporting")}&nbsp;&nbsp;<span class="dot" style="display:inline-block"></span> ${T("syncOnly")}</span></div>
-<div class="card"><table><thead><tr><th>${T("thMachine")}</th><th>${T("thId")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead><tbody>${machineRows || `<tr><td colspan="8" class="empty">${T("noData")}</td></tr>`}</tbody></table></div>
+<div class="card tw"><table><thead><tr><th>${T("thMachine")}</th><th>${T("thId")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead><tbody>${machineRows || `<tr><td colspan="8" class="empty">${T("noData")}</td></tr>`}</tbody></table></div>
 ${colleagues.length ? `<div class="sec"><h2>${T("colleaguesH")}</h2><span>${T("colleaguesSub", { c: fmtCost(colCost) })}</span></div>
-<div class="card"><table><thead><tr><th>${T("clientHost")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th></tr></thead><tbody>${colleagueRows}</tbody></table></div>` : ""}
+<div class="card tw"><table><thead><tr><th>${T("clientHost")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th></tr></thead><tbody>${colleagueRows}</tbody></table></div>` : ""}
 <div class="grid2">
+<div><div class="sec"><h2>${T("byAgent")}</h2></div><div class="card"><table><thead><tr><th>${T("agent")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${agentRows}</tbody></table></div></div>
 <div><div class="sec"><h2>${T("byModel")}</h2></div><div class="card"><table><thead><tr><th>${T("model")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${breakdown(view.byModel, "model")}</tbody></table></div></div>
 <div><div class="sec"><h2>${T("byProvider")}</h2></div><div class="card"><table><thead><tr><th>${T("provider")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${breakdown(view.byProvider, "provider")}</tbody></table></div></div>
 </div>
+`;
+  }
+  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${T("title")}</title><style>${STYLE}${tokenCss}</style></head><body>
+<div class="top">${tabs}${rangeSeg}${rangeMenu}${custom}<span class="sp"></span>
+<span class="muted synctext" style="font-size:12px">${status.running ? T("syncing") : T("synced", { ago: ago(status.lastRunAt, now, t) })}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="${T("syncTitle")}">↻ ${T("sync")}</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="${T("settingsTitle")}">⚙ ${T("settings")}</a>` : ""}</div>
+<div class="filters">${machineMenu}${agentMenu}${modelMenu}</div>
+${notice ? `<div class="note">${esc(notice)}</div>` : ""}
+${status.lastError ? `<div class="note bad">${T("lastProblem", { e: status.lastError })}</div>` : ""}
+${staleList.length ? `<div class="note bad">${T("staleNote", { h: options.staleHours, list: staleList.map((h) => label(h.computer)).join(", ") })}</div>` : ""}
+${body}
 <div class="foot">${T("foot", { raw: fmtInt(rawTotal), a: fmtInt(src.archive?.n || 0), f: fmtInt(src.feed?.n || 0), v: fmtInt((src.archive?.via || 0) + (src.feed?.via || 0)), calls: fmtInt(meta.calls), tz: tz || t("hostTz"), ver: VERSION })}</div>
 </body></html>`;
 }

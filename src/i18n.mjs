@@ -121,6 +121,55 @@ const zhTW = {
   lastProblemRep: "上次出錯：{e}", pageFailed: "頁面出錯：{e}",
 };
 
+Object.assign(en, {
+  "tab.overview": "Overview", "tab.requests": "Requests", "tab.sessions": "Sessions",
+  allAgents: "All agents", allModels: "All models", agent: "Agent", statusAll: "All", statusFail: "Failed",
+  searchPh: "Search model, provider, agent, session", go: "Search",
+  heatH: "By hour", heatTip: "{d} {h}:00 · {n} calls · {c}", dow: "Mon,Tue,Wed,Thu,Fri,Sat,Sun", less: "less", more: "more",
+  byAgent: "By agent", tokensH: "Tokens", requests: "Requests",
+  reqSub: "{f} failed · {c} canceled", avgLatency: "Avg latency", ttftAvg: "first token {t}",
+  thTime: "Time", thAgent: "Agent", thModel: "Model", thTok: "In / out / cache", thLatency: "Latency", thStatus: "Status",
+  stOk: "ok", stLog: "session log", stCanceled: "canceled",
+  prev: "‹ Newer", next: "Older ›", pageOf: "{a}–{b} of {n}",
+  speedH: "Model speed", thSpeed: "Speed", thTtft: "First token", tps: "{n} tok/s",
+  sessions: "Sessions", sessionsSub: "median {m} · p90 {p} tokens", callsPerSession: "{n} calls per session",
+  sortTokens: "Tokens", sortCost: "Cost", sortCalls: "Calls", sortRecent: "Recent",
+  thSession: "Session", noSessions: "No sessions in this range.", sessionsNote: "Calls grouped by the session id magpie logged; calls without one are left out.",
+  noRequests: "No calls match.",
+});
+Object.assign(zh, {
+  "tab.overview": "概览", "tab.requests": "请求", "tab.sessions": "会话",
+  allAgents: "全部 Agent", allModels: "全部模型", agent: "Agent", statusAll: "全部", statusFail: "失败",
+  searchPh: "搜索模型、供应商、Agent、会话", go: "搜索",
+  heatH: "按时段", heatTip: "{d} {h}:00 · {n} 次调用 · {c}", dow: "周一,周二,周三,周四,周五,周六,周日", less: "少", more: "多",
+  byAgent: "按 Agent", tokensH: "Token", requests: "请求",
+  reqSub: "{f} 次失败 · {c} 次已取消", avgLatency: "平均耗时", ttftAvg: "首字 {t}",
+  thTime: "时间", thAgent: "Agent", thModel: "模型", thTok: "输入 / 输出 / 缓存", thLatency: "耗时", thStatus: "状态",
+  stOk: "成功", stLog: "会话日志", stCanceled: "已取消",
+  prev: "‹ 较新", next: "较早 ›", pageOf: "第 {a}–{b} 条，共 {n} 条",
+  speedH: "模型速度", thSpeed: "速度", thTtft: "首字耗时", tps: "{n} token/秒",
+  sessions: "会话数", sessionsSub: "中位 {m} · p90 {p} token", callsPerSession: "每会话 {n} 次调用",
+  sortTokens: "Token", sortCost: "费用", sortCalls: "调用", sortRecent: "最近",
+  thSession: "会话", noSessions: "这段时间没有会话。", sessionsNote: "按 magpie 记录的会话 id 归组；没有会话 id 的调用不计入。",
+  noRequests: "没有符合条件的调用。",
+});
+Object.assign(zhTW, {
+  "tab.overview": "概覽", "tab.requests": "請求", "tab.sessions": "工作階段",
+  allAgents: "全部 Agent", allModels: "全部模型", agent: "Agent", statusAll: "全部", statusFail: "失敗",
+  searchPh: "搜尋模型、供應商、Agent、工作階段", go: "搜尋",
+  heatH: "按時段", heatTip: "{d} {h}:00 · {n} 次呼叫 · {c}", dow: "週一,週二,週三,週四,週五,週六,週日", less: "少", more: "多",
+  byAgent: "按 Agent", tokensH: "Token", requests: "請求",
+  reqSub: "{f} 次失敗 · {c} 次已取消", avgLatency: "平均耗時", ttftAvg: "首字 {t}",
+  thTime: "時間", thAgent: "Agent", thModel: "模型", thTok: "輸入 / 輸出 / 快取", thLatency: "耗時", thStatus: "狀態",
+  stOk: "成功", stLog: "工作階段日誌", stCanceled: "已取消",
+  prev: "‹ 較新", next: "較早 ›", pageOf: "第 {a}–{b} 筆，共 {n} 筆",
+  speedH: "模型速度", thSpeed: "速度", thTtft: "首字耗時", tps: "{n} token/秒",
+  sessions: "工作階段數", sessionsSub: "中位 {m} · p90 {p} token", callsPerSession: "每工作階段 {n} 次呼叫",
+  sortTokens: "Token", sortCost: "費用", sortCalls: "呼叫", sortRecent: "最近",
+  thSession: "工作階段", noSessions: "這段時間沒有工作階段。", sessionsNote: "按 magpie 記錄的工作階段 id 歸組；沒有 id 的呼叫不計入。",
+  noRequests: "沒有符合條件的呼叫。",
+});
+
 const DICTS = { en, zh, "zh-TW": zhTW };
 
 /**
