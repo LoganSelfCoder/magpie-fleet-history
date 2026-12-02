@@ -5,7 +5,7 @@
 <p align="center">A <a href="https://usemagpie.ai">magpie</a> plugin that keeps <b>every machine's per-call usage forever</b> and shows it on one dashboard.</p>
 
 <p align="center">
-  <img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square">
+  <img alt="version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-blue?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
   <img alt="magpie plugin" src="https://img.shields.io/badge/magpie-plugin-555?style=flat-square">
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black">
@@ -31,9 +31,11 @@
 magpie's cross-machine usage sync keeps about 90 days. Each machine still holds its own full ledger locally, but nothing collects those ledgers in one place for the long term. This plugin does that:
 
 - **reporter** (every machine): reads this machine's own ledger (`/v1/magpie/usage/requests?computer=this`, all the way back to its first call) and commits the raw rows to a **private** GitHub repo as one JSONL file per UTC day: `archive/<computerId>/<YYYY>/<YYYY-MM-DD>.jsonl`, plus `archive/<computerId>/meta.json`. The first run backfills the full history.
-- **aggregator** (one machine, usually the server whose web UI you use): imports the archive repo (only blobs that changed) and its own local feed (its own calls plus what magpie's sync brought in) into SQLite, deduplicates, and serves the dashboard page.
+- **aggregator** (usually the server whose web UI you use): imports the archive repo (only blobs that changed) and its own local feed (its own calls plus what magpie's sync brought in) into SQLite, deduplicates, and serves the dashboard page.
 
 A machine can run `"role": "both"`.
+
+The first time the plugin's page opens on a machine with no repo set, it shows a setup screen: tick whether this machine uploads its usage, shows every machine's usage, or both, and fill in the repo, name and time zone. **Settings** on the page brings the screen back, so the role can be switched any time. Each switch is logged and kept in `role.json` in the data dir. The GitHub token is never entered on the page (options are stored in plain text); see [Credentials](#credentials). Setting the options by hand, as below, still works.
 
 ## How duplicates are handled
 

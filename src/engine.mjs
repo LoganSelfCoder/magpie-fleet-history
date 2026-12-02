@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   normalizeOptions, resolveDataDir, resolveMagpieConfigDir, resolveIdentity, resolveGatewayBase,
-  readToken, redact, isReporter, isAggregator, ensureDir,
+  readToken, redact, isReporter, isAggregator, ensureDir, recordRole,
 } from "./config.mjs";
 import { withLock } from "./lock.mjs";
 import { createGitHub } from "./github.mjs";
@@ -37,6 +37,9 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
       fs.appendFileSync(logFile, line, { mode: 0o600 });
     } catch { /* logging never breaks a run */ }
   }
+
+  const role = recordRole(dataDir, options.role, log);
+  const credentials = () => ({ file: path.join(dataDir, "credentials.json"), present: !!readToken(dataDir, env) });
 
   const getReporterDb = () => (reporterDb ||= openReporterDb(dataDir));
   const getStore = () => (store ||= openStore(dataDir));
@@ -80,7 +83,7 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
   }
 
   return {
-    options, dataDir, identity, base,
+    options, dataDir, identity, base, role, credentials,
     run, trigger,
     start() {
       if (timer) return;

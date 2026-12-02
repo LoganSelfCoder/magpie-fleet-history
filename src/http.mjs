@@ -1,7 +1,7 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
 import { queryMeta, queryView } from "./store.mjs";
-import { esc, machineHealth, parseQuery, renderError, renderPage, sinceFor } from "./render.mjs";
+import { esc, machineHealth, parseQuery, renderError, renderPage, settingsHref, sinceFor } from "./render.mjs";
 import { redact, VERSION } from "./config.mjs";
 
 const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'";
@@ -47,8 +47,8 @@ export function handle(engine, req, port, now = Date.now()) {
   try {
     const s = engine.status();
     const db = engine.store();
-    if (!db) return html(renderReporterOnly(engine, s));
     const q = parseQuery(url.searchParams);
+    if (!db) return html(renderReporterOnly(engine, s, q));
     const view = queryView(db, { since: sinceFor(q.range, now), computer: q.computer, model: q.model });
     const meta = queryMeta(db);
     const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
@@ -59,8 +59,13 @@ export function handle(engine, req, port, now = Date.now()) {
   }
 }
 
-function renderReporterOnly(engine, s) {
+function renderReporterOnly(engine, s, q) {
   const r = s.reporter || {};
+  const cred = engine.credentials();
+  const qs = new URLSearchParams();
+  if (q.theme) qs.set("theme", q.theme);
+  if (q.back) qs.set("back", q.back);
+  qs.set("sync", "1");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fleet Usage History</title>
 <style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;padding:16px 20px;margin:0}td{padding:3px 12px 3px 0}.bad{color:#d70015}</style></head><body>
 <h1 style="font-size:18px">Fleet Usage History · reporter</h1>
@@ -70,10 +75,12 @@ function renderReporterOnly(engine, s) {
 <tr><td>Rows kept</td><td>${esc(r.rows ?? 0)} over ${esc(r.days ?? 0)} days, first ${esc(r.firstCall || "—")}</td></tr>
 <tr><td>Days waiting to push</td><td>${esc(r.dirtyDays ?? 0)}</td></tr>
 <tr><td>Last push</td><td>${esc(r.lastPushAt || "—")}</td></tr>
-<tr><td>Repo</td><td>${engine.options.repo ? "set" : "not set (local only)"}</td></tr>
+<tr><td>Role</td><td>${esc(engine.options.role)} since ${esc(engine.role?.since || "—")}</td></tr>
+<tr><td>Repo</td><td>${engine.options.repo ? esc(engine.options.repo) : "not set (local only)"}</td></tr>
+<tr><td>GitHub token</td><td>${cred.present ? "found" : `<span class="bad">missing</span>: write <code>{"githubToken": "…"}</code> to <code>${esc(cred.file)}</code>, then <a href="">check again</a>`}</td></tr>
 </table>
 ${s.lastError ? `<p class="bad">Last problem: ${esc(s.lastError)}</p>` : ""}
-<p><a href="?sync=1">Sync now</a></p></body></html>`;
+<p><a href="?${esc(qs.toString())}">Sync now</a>${q.back ? ` · <a href="${esc(settingsHref(q))}" target="_self">Settings</a>` : ""}</p></body></html>`;
 }
 
 export function startHttp(engine, port) {

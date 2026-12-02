@@ -5,7 +5,7 @@
 <p align="center">一个 <a href="https://usemagpie.ai">magpie</a> 插件：把每台机器的逐条用量<b>长期保存</b>下来，在一台机器上汇总查看。</p>
 
 <p align="center">
-  <img alt="version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-blue?style=flat-square">
+  <img alt="version 0.3.0" src="https://img.shields.io/badge/version-0.3.0-blue?style=flat-square">
   <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-green?style=flat-square">
   <img alt="magpie plugin" src="https://img.shields.io/badge/magpie-plugin-555?style=flat-square">
   <img alt="runtime Bun" src="https://img.shields.io/badge/runtime-Bun-f9f1e1?style=flat-square&logo=bun&logoColor=black">
@@ -33,9 +33,11 @@ magpie 自带的多机用量同步只保留约 90 天。每台机器本地其实
 ## 两种角色
 
 - **reporter（上报端，每台机器装）**：读取本机自己的全部用量记录（`computer=this`，可以追溯到第一次调用），原样写进一个**私有** GitHub 仓库。每天一个文件：`archive/<机器id>/<年>/<日期>.jsonl`，另有一个 `meta.json`。第一次运行会补齐全部历史。
-- **aggregator（汇总端，只装一台，通常是你打开网页的那台服务器）**：从仓库导入有变化的文件，加上本机的同步数据，存进 SQLite，去重后在插件页面上展示。
+- **aggregator（汇总端，通常是你打开网页的那台服务器）**：从仓库导入有变化的文件，加上本机的同步数据，存进 SQLite，去重后在插件页面上展示。
 
 一台机器可以设成 `"role": "both"`，两种角色都担任。
+
+第一次在还没填仓库的机器上打开插件页面时，会出现设置页：勾选本机是否上传用量、是否在本机查看全部机器的统计（两项都勾即 `both`），再填仓库、本机名称和时区。之后点页面上的 **Settings** 可以回到设置页，随时切换角色。每次切换都会写进日志，并记录在数据目录的 `role.json` 里。GitHub 令牌不在页面里填（选项以明文保存），放法见「令牌」一节。像下面这样手动填选项也照样可以。
 
 ## 去重
 

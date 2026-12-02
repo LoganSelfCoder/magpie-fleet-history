@@ -6,11 +6,40 @@
 <title>Fleet Usage History</title>
 <style>
 :root { color-scheme: light dark; }
-body { margin: 0; padding: 24px; font: 13px/1.5 var(--magpie-font, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif); color: var(--magpie-muted, GrayText); }
+body { margin: 0; padding: 24px; }
+#status { color: var(--magpie-muted, GrayText); }
+#setup { max-width: 560px; }
+#setup h1 { font-size: 18px; margin: 0 0 4px; }
+#setup fieldset { border: 0; padding: 0; margin: 16px 0; }
+#setup legend { font-weight: 600; margin-bottom: 6px; }
+#setup label.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+#setup label.field { display: block; margin: 10px 0; }
+#setup label.field span { display: block; margin-bottom: 3px; }
+#setup input[type=text] { width: 100%; box-sizing: border-box; }
+#setup .hint, #setup small { color: var(--magpie-muted, GrayText); }
+#setup .role { margin: 12px 0; font-weight: 600; }
+#setup .err { color: var(--magpie-red, #d70015); min-height: 1.4em; }
+#setup .row { display: flex; gap: 8px; margin-top: 16px; }
 </style>
 </head>
 <body>
 <p id="status">Opening Fleet Usage History…</p>
+<form id="setup" hidden novalidate>
+  <h1>Set up Fleet Usage History</h1>
+  <p class="hint">Pick what this machine does. You can come back here any time from Settings on the plugin's page.</p>
+  <fieldset>
+    <legend>This machine</legend>
+    <label class="check"><input type="checkbox" id="upload"><span>Upload this machine's usage to the archive repo<br><small>Keeps its calls beyond magpie's 90 days, for any machine that shows the dashboard.</small></span></label>
+    <label class="check"><input type="checkbox" id="view"><span>Show every machine's usage here<br><small>Reads the archive repo and keeps a local copy. The first sync downloads the whole history and can take a few minutes.</small></span></label>
+  </fieldset>
+  <p class="role" id="role"></p>
+  <label class="field"><span>Archive repo (<code>owner/name</code>, private)</span><input type="text" id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label>
+  <label class="field"><span>Name for this machine <small>(optional)</small></span><input type="text" id="deviceName" maxlength="64" placeholder="defaults to magpie's computer name" autocomplete="off"></label>
+  <label class="field"><span>Time zone for days on the dashboard</span><input type="text" id="timeZone" placeholder="e.g. Europe/Berlin" autocomplete="off" spellcheck="false"></label>
+  <p class="hint">The GitHub token is never entered here: options are stored in plain text. Put <code>{"githubToken": "…"}</code> in <code>credentials.json</code> in the plugin's data dir; the next page says whether it was found and where the file goes.</p>
+  <p class="err" id="err" role="alert"></p>
+  <div class="row"><button type="submit" id="save">Save</button><button type="button" id="cancel" hidden>Cancel</button></div>
+</form>
 <script src="_magpie/bridge.js"></script>
 <script src="boot.js"></script>
 </body>
