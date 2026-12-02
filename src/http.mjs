@@ -67,8 +67,11 @@ function renderReporterOnly(engine, s, q) {
   if (q.back) qs.set("back", q.back);
   qs.set("sync", "1");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Fleet Usage History</title>
-<style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;padding:16px 20px;margin:0}td{padding:3px 12px 3px 0}.bad{color:#d70015}</style></head><body>
-<h1 style="font-size:18px">Fleet Usage History · reporter</h1>
+<style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;padding:16px 20px;margin:0}td{padding:3px 12px 3px 0}.bad{color:#d70015}
+.top{display:flex;align-items:center;gap:8px;margin:0 0 8px}.top h1{font-size:18px;margin:0;flex:1}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6%,transparent);color:inherit;font-size:12.5px;text-decoration:none}
+.btn:hover{background:color-mix(in srgb,CanvasText 12%,transparent)}</style></head><body>
+<div class="top"><h1>Fleet Usage History · reporter</h1><a class="btn" href="?${esc(qs.toString())}" title="Sync now">↻ Sync</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="Change this machine's role, repo and name">⚙ Settings</a>` : ""}</div>
 <p>This machine sends its usage to the archive repo. The dashboard is on the machine running the aggregator role.</p>
 <table>
 <tr><td>Machine</td><td>${esc(engine.identity.name)} (${esc(engine.identity.id)})</td></tr>
@@ -80,7 +83,7 @@ function renderReporterOnly(engine, s, q) {
 <tr><td>GitHub token</td><td>${cred.present ? "found" : `<span class="bad">missing</span>: write <code>{"githubToken": "…"}</code> to <code>${esc(cred.file)}</code>, then <a href="">check again</a>`}</td></tr>
 </table>
 ${s.lastError ? `<p class="bad">Last problem: ${esc(s.lastError)}</p>` : ""}
-<p><a href="?${esc(qs.toString())}">Sync now</a>${q.back ? ` · <a href="${esc(settingsHref(q))}" target="_self">Settings</a>` : ""}</p></body></html>`;
+</body></html>`;
 }
 
 export function startHttp(engine, port) {

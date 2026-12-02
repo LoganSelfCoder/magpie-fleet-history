@@ -39,7 +39,7 @@ export function parseBack(raw) {
   if (typeof raw !== "string" || !raw || raw.length > 1000) return "";
   try {
     const u = new URL(raw);
-    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.pathname.endsWith("/index.html")) return "";
+    if (/^(?:javascript|data|blob|file|about|vbscript):$/i.test(u.protocol) || u.username || u.password || !u.pathname.endsWith("/index.html")) return "";
     u.search = "";
     u.hash = "";
     return u.href;
@@ -313,7 +313,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   return `<!doctype html><html lang="en"${q.theme ? ` data-theme="${q.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fleet Usage History</title><style>${STYLE}${tokenCss}</style></head><body>
 <div class="top"><nav class="seg" aria-label="Range">${rangeSeg}</nav>${machineMenu}<span class="sp"></span>
-<span class="muted" style="font-size:12px">${status.running ? "Syncing…" : `Synced ${esc(ago(status.lastRunAt, now))}`}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="Sync now">↻ Sync</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="Change this machine's role, repo and name">Settings</a>` : ""}</div>
+<span class="muted" style="font-size:12px">${status.running ? "Syncing…" : `Synced ${esc(ago(status.lastRunAt, now))}`}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="Sync now">↻ Sync</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="Change this machine's role, repo and name">⚙ Settings</a>` : ""}</div>
 ${q.model ? `<div class="meta">Model<span class="chip">${esc(q.model)}<a href="${esc(href(q, { model: "" }))}" title="Clear">×</a></span></div>` : ""}
 ${notice ? `<div class="note">${esc(notice)}</div>` : ""}
 ${status.lastError ? `<div class="note bad">Last sync problem: ${esc(status.lastError)}</div>` : ""}

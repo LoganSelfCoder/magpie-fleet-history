@@ -255,7 +255,9 @@ describe("page", () => {
   test("back link to the setup screen: only an http(s) index.html passes, and it survives links and sync", async () => {
     const ok = "http://127.0.0.1:3425/p/tok123/page/index.html";
     expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(ok + "?x=1#y"))).back).toBe(ok);
-    for (const bad of ["javascript:alert(1)//index.html", "http://u:p@h/index.html", "http://h/other.html", "x".repeat(1200)]) {
+    const app = "wails://localhost/_magpie/plugin/tok123/index.html";
+    expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(app))).back).toBe(app);
+    for (const bad of ["javascript:alert(1)//index.html", "data:text/html,/index.html", "file:///x/index.html", "http://u:p@h/index.html", "http://h/other.html", "x".repeat(1200)]) {
       expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(bad))).back).toBe("");
     }
     const mk = (role) => createEngine({ options: { role, port: 18795, dataDir: dir }, configDir: dir, env: {}, fetchImpl: fetch, startDelayMs: 1e9 });

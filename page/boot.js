@@ -36,7 +36,8 @@
     try {
       var here = new URL(location.href);
       here.search = ""; here.hash = "";
-      if (/^https?:$/.test(here.protocol)) add("back", here.href);
+      // The desktop app serves pages from its own scheme (wails://), so only unsafe schemes are refused.
+      if (!/^(?:javascript|data|blob|file|about|vbscript):$/i.test(here.protocol)) add("back", here.href);
     } catch (e) {}
     $("setup").hidden = true;
     $("status").hidden = false;
