@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 export const PLUGIN_ID = "magpie-fleet-history";
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 export const DATA_DIR_ENV = "MAGPIE_FLEET_HISTORY_DATA_DIR";
 export const TOKEN_ENV = "MAGPIE_FLEET_HISTORY_GITHUB_TOKEN";
 
@@ -23,6 +23,8 @@ export const DEFAULTS = Object.freeze({
   // Gateway client host name -> device name, for machines whose forwarded calls carry a
   // host name that differs from their deviceName. Unmatched hosts are listed as colleagues.
   hostAliases: {},
+  // Set by the page's setup screen once someone has picked a role there.
+  setupDone: false,
 });
 
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
@@ -54,6 +56,7 @@ export function normalizeOptions(raw = {}) {
     } catch { /* invalid zone: keep host zone */ }
   }
   if (typeof src.dataDir === "string") o.dataDir = src.dataDir.trim();
+  o.setupDone = src.setupDone === true;
   o.hostAliases = {};
   if (src.hostAliases && typeof src.hostAliases === "object" && !Array.isArray(src.hostAliases)) {
     const clean = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
@@ -66,6 +69,28 @@ export function normalizeOptions(raw = {}) {
 
 export const isReporter = (o) => o.role === "reporter" || o.role === "both";
 export const isAggregator = (o) => o.role === "aggregator" || o.role === "both";
+
+/**
+ * Remember the role this machine runs in (<dataDir>/role.json) and log each change,
+ * so a switch made on the page leaves a trace. Returns { role, since, history }.
+ */
+export function recordRole(dataDir, role, log = () => {}, now = () => new Date()) {
+  const file = path.join(dataDir, "role.json");
+  const saved = readJson(file);
+  if (saved && saved.role === role && typeof saved.since === "string") return saved;
+  const from = saved && typeof saved.role === "string" ? saved.role : null;
+  const at = now().toISOString();
+  const history = (Array.isArray(saved?.history) ? saved.history : []).slice(-19);
+  const out = { role, since: at, history: [...history, { at, from, to: role }] };
+  try {
+    ensureDir(dataDir);
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(out, null, 1) + "\n");
+    fs.renameSync(tmp, file);
+  } catch { /* a read-only data dir only loses the record */ }
+  log(from ? `role ${from} -> ${role}` : `role set to ${role}`);
+  return out;
+}
 
 export function resolveMagpieConfigDir(env = process.env, home = os.homedir()) {
   if (env.MAGPIE_CONFIG_DIR && env.MAGPIE_CONFIG_DIR.trim()) return path.resolve(env.MAGPIE_CONFIG_DIR.trim());

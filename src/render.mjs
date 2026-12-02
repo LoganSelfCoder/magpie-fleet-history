@@ -27,8 +27,28 @@ export function parseQuery(params) {
   const computer = /^[a-z0-9:._-]{1,80}$/i.test(params.get("m") || "") ? params.get("m") : "";
   const model = (params.get("model") || "").slice(0, 200);
   const theme = ["dark", "light"].includes(params.get("theme")) ? params.get("theme") : "";
-  return { range, computer, model, theme, tk: serializeTokens(parseTokens(params.get("tk"))) };
+  return { range, computer, model, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")) };
 }
+
+/**
+ * The plugin's launcher page (page/index.html under magpie), handed over by page/boot.js as
+ * "?back=…" so the dashboard can link to the setup screen. Only an http(s) URL to an
+ * index.html, without credentials, query or fragment, passes.
+ */
+export function parseBack(raw) {
+  if (typeof raw !== "string" || !raw || raw.length > 1000) return "";
+  try {
+    const u = new URL(raw);
+    if (!/^https?:$/.test(u.protocol) || u.username || u.password || !u.pathname.endsWith("/index.html")) return "";
+    u.search = "";
+    u.hash = "";
+    return u.href;
+  } catch {
+    return "";
+  }
+}
+
+export const settingsHref = (q) => (q.back ? `${q.back}?setup=1` : "");
 
 // magpie window theme tokens, handed over by page/boot.js as "?tk=bg:1a1a1e,fg:ededf1,…".
 // Only known keys and hex colours pass, so nothing but a colour reaches the CSS.
@@ -58,6 +78,7 @@ function href(q, patch = {}) {
   if (m.model) p.set("model", m.model);
   if (m.theme) p.set("theme", m.theme);
   if (m.tk) p.set("tk", m.tk);
+  if (m.back) p.set("back", m.back);
   if (m.sync) p.set("sync", "1");
   const s = p.toString();
   return s ? `?${s}` : "?";
@@ -292,7 +313,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   return `<!doctype html><html lang="en"${q.theme ? ` data-theme="${q.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fleet Usage History</title><style>${STYLE}${tokenCss}</style></head><body>
 <div class="top"><nav class="seg" aria-label="Range">${rangeSeg}</nav>${machineMenu}<span class="sp"></span>
-<span class="muted" style="font-size:12px">${status.running ? "Syncing…" : `Synced ${esc(ago(status.lastRunAt, now))}`}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="Sync now">↻ Sync</a></div>
+<span class="muted" style="font-size:12px">${status.running ? "Syncing…" : `Synced ${esc(ago(status.lastRunAt, now))}`}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="Sync now">↻ Sync</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="Change this machine's role, repo and name">Settings</a>` : ""}</div>
 ${q.model ? `<div class="meta">Model<span class="chip">${esc(q.model)}<a href="${esc(href(q, { model: "" }))}" title="Clear">×</a></span></div>` : ""}
 ${notice ? `<div class="note">${esc(notice)}</div>` : ""}
 ${status.lastError ? `<div class="note bad">Last sync problem: ${esc(status.lastError)}</div>` : ""}

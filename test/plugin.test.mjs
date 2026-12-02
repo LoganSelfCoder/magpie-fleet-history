@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { mockFeed, mockGitHub, row, tmpDir } from "./mocks.mjs";
-import { redact, normalizeOptions, resolveIdentity, readToken, writeToken } from "../src/config.mjs";
+import { redact, normalizeOptions, resolveIdentity, readToken, writeToken, recordRole } from "../src/config.mjs";
 import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
@@ -246,10 +246,59 @@ describe("page", () => {
 
   test("parseQuery rejects junk", () => {
     const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink"));
-    expect(q).toEqual({ range: "30d", computer: "", model: "", theme: "", tk: "" });
+    expect(q).toEqual({ range: "30d", computer: "", model: "", theme: "", tk: "", back: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
+  });
+
+  test("back link to the setup screen: only an http(s) index.html passes, and it survives links and sync", async () => {
+    const ok = "http://127.0.0.1:3425/p/tok123/page/index.html";
+    expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(ok + "?x=1#y"))).back).toBe(ok);
+    for (const bad of ["javascript:alert(1)//index.html", "http://u:p@h/index.html", "http://h/other.html", "x".repeat(1200)]) {
+      expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(bad))).back).toBe("");
+    }
+    const mk = (role) => createEngine({ options: { role, port: 18795, dataDir: dir }, configDir: dir, env: {}, fetchImpl: fetch, startDelayMs: 1e9 });
+    const get = (e, qs) => handle(e, new Request(`http://127.0.0.1:18795/${qs}`, { headers: { host: "127.0.0.1:18795" } }), 18795);
+    const qs = "?back=" + encodeURIComponent(ok);
+    const e1 = mk("aggregator");
+    const page = await get(e1, qs).text();
+    expect(page).toContain(`href="${ok}?setup=1"`);
+    expect(page).toMatch(/href="\?[^"]*back=/);
+    expect(page).not.toMatch(/<script/i);
+    const sync = get(e1, qs + "&sync=1");
+    expect(sync.headers.get("location")).toContain("back=");
+    e1.stop();
+    const e2 = mk("reporter");
+    const rep = await get(e2, qs).text();
+    expect(rep).toContain(`href="${ok}?setup=1"`);
+    expect(rep).toContain("GitHub token");
+    expect(rep).toContain("credentials.json");
+    expect(await get(e2, "").text()).not.toContain("Settings");
+    e2.stop();
+  });
+});
+
+describe("setup", () => {
+  test("setupDone is only true when set, and is kept by normalizeOptions", () => {
+    expect(normalizeOptions({}).setupDone).toBe(false);
+    expect(normalizeOptions({ setupDone: "yes" }).setupDone).toBe(false);
+    expect(normalizeOptions({ setupDone: true }).setupDone).toBe(true);
+  });
+
+  test("role changes are recorded in role.json and logged once", () => {
+    const lines = [];
+    const log = (m) => lines.push(m);
+    let t = 0;
+    const now = () => new Date(Date.UTC(2026, 0, 1) + (t += 1000));
+    expect(recordRole(dir, "reporter", log, now).role).toBe("reporter");
+    recordRole(dir, "reporter", log, now);
+    const r = recordRole(dir, "both", log, now);
+    expect(lines).toEqual(["role set to reporter", "role reporter -> both"]);
+    expect(r.history.map((h) => h.to)).toEqual(["reporter", "both"]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "role.json"), "utf8")).role).toBe("both");
+    for (let i = 0; i < 30; i++) recordRole(dir, i % 2 ? "both" : "aggregator", log, now);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "role.json"), "utf8")).history.length).toBe(20);
   });
 });
 
