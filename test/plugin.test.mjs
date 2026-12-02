@@ -8,7 +8,8 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHours, pageLang } from "../src/render.mjs";
+import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle } from "../src/http.mjs";
 import { withLock } from "../src/lock.mjs";
@@ -246,7 +247,7 @@ describe("page", () => {
 
   test("parseQuery rejects junk", () => {
     const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink"));
-    expect(q).toEqual({ range: "30d", computer: "", model: "", theme: "", tk: "", back: "" });
+    expect(q).toEqual({ range: "30d", from: "", to: "", computer: "", model: "", theme: "", tk: "", back: "", lang: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
@@ -268,6 +269,11 @@ describe("page", () => {
     expect(page).toContain(`href="${ok}?setup=1"`);
     expect(page).toMatch(/href="\?[^"]*back=/);
     expect(page).not.toMatch(/<script/i);
+    const zhPage = await get(e1, "?lang=zh-CN&range=today").text();
+    expect(zhPage).toContain('<html lang="zh"');
+    expect(zhPage).toContain("今天");
+    expect(zhPage).toContain("每小时费用");
+    expect(await get(e1, "?range=custom&from=2026-01-01&to=2026-01-31").text()).toContain("2026-01-01 → 2026-01-31");
     const sync = get(e1, qs + "&sync=1");
     expect(sync.headers.get("location")).toContain("back=");
     e1.stop();
@@ -276,7 +282,7 @@ describe("page", () => {
     expect(rep).toContain(`href="${ok}?setup=1"`);
     expect(rep).toContain("GitHub token");
     expect(rep).toContain("credentials.json");
-    expect(await get(e2, "").text()).not.toContain("Settings");
+    expect(await get(e2, "").text()).not.toContain("⚙");
     e2.stop();
   });
 });
@@ -352,5 +358,52 @@ describe("config and safety", () => {
 
   test("blob sha matches git", () => {
     expect(gitBlobSha("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  });
+});
+
+describe("ranges and language", () => {
+  const NY = "America/New_York";
+  test("today starts at local midnight, also across DST", () => {
+    const now = Date.parse("2026-12-02T15:00:00Z"); // 10:00 in New York (UTC-5)
+    expect(rangeBounds({ range: "today" }, NY, now)).toEqual({ since: Date.parse("2026-12-02T05:00:00Z"), until: null });
+    expect(zonedMidnight("2026-07-01", NY)).toBe(Date.parse("2026-07-01T04:00:00Z"));
+    expect(zonedMidnight("2026-03-08", NY)).toBe(Date.parse("2026-03-08T05:00:00Z"));
+    expect(zonedMidnight("2026-12-02", "Asia/Shanghai")).toBe(Date.parse("2026-12-01T16:00:00Z"));
+    expect(rangeBounds({ range: "24h" }, NY, now).since).toBe(now - 86400000);
+    expect(rangeBounds({ range: "all" }, NY, now)).toEqual({ since: null, until: null });
+  });
+
+  test("custom range: dates validated, swapped when reversed, end day included", () => {
+    const q = parseQuery(new URLSearchParams("range=custom&from=2026-11-30&to=2026-11-01"));
+    expect([q.range, q.from, q.to]).toEqual(["custom", "2026-11-01", "2026-11-30"]);
+    expect(rangeBounds(q, NY)).toEqual({ since: Date.parse("2026-11-01T04:00:00Z"), until: Date.parse("2026-12-01T05:00:00Z") });
+    expect(parseQuery(new URLSearchParams("range=custom&from=2026-02-30")).range).toBe("30d");
+    expect(parseQuery(new URLSearchParams("range=7d&from=2026-01-01")).from).toBe("");
+  });
+
+  test("until filters the store", () => {
+    const db = openStore(dir);
+    const n = queryView(db, { since: 0, until: 1 }).totals.calls;
+    expect(n).toBe(0);
+    db.close();
+  });
+
+  test("hourly slots for today", () => {
+    const since = Date.parse("2026-12-02T05:00:00Z"), now = Date.parse("2026-12-02T07:30:00Z");
+    const s = foldHours([{ b: Math.floor(Date.parse("2026-12-02T06:20:00Z") / 900000), calls: 2, cost: 1.5 }], since, now, "America/New_York");
+    expect(s.map((x) => x.label)).toEqual(["00:00", "01:00", "02:00"]);
+    expect(s[1]).toMatchObject({ calls: 2, cost: 1.5 });
+  });
+
+  test("language: option wins, then magpie's, then English", () => {
+    expect(pickLang("zh-CN")).toBe("zh");
+    expect(pickLang("zh-Hant-TW")).toBe("zh-TW");
+    expect(pickLang("fr")).toBe("");
+    const q = parseQuery(new URLSearchParams("lang=zh-CN"));
+    expect(pageLang(q, {})).toBe("zh");
+    expect(pageLang(q, { language: "en" })).toBe("en");
+    expect(pageLang(parseQuery(new URLSearchParams("")), {})).toBe("en");
+    expect(normalizeOptions({ language: "xx" }).language).toBe("");
+    expect(normalizeOptions({ language: "zh-TW" }).language).toBe("zh-TW");
   });
 });

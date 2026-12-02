@@ -25,6 +25,8 @@ export const DEFAULTS = Object.freeze({
   hostAliases: {},
   // Set by the page's setup screen once someone has picked a role there.
   setupDone: false,
+  // Page language: "" follows magpie's, or "en" | "zh" | "zh-TW".
+  language: "",
 });
 
 const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
@@ -57,6 +59,7 @@ export function normalizeOptions(raw = {}) {
   }
   if (typeof src.dataDir === "string") o.dataDir = src.dataDir.trim();
   o.setupDone = src.setupDone === true;
+  if (["en", "zh", "zh-TW"].includes(src.language)) o.language = src.language;
   o.hostAliases = {};
   if (src.hostAliases && typeof src.hostAliases === "object" && !Array.isArray(src.hostAliases)) {
     const clean = (v) => String(v).replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 64);
