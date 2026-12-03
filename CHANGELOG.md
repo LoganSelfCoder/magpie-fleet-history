@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.7] - 2026-12-03
+
+- Usage heatmap: the weekday labels stay pinned on the left while the weeks scroll sideways, and the stray vertical scrollbar (the grid was 2 px taller than its box) is gone.
+- No action needed.
+
 ## [0.4.6] - 2026-12-03
 
 - Reporters no longer jump straight to the page. Opening the plugin on a reporter-only machine shows a short home screen with this machine's repo and name, View details (the upload page) and ⚙ Settings. Aggregator and both open the dashboard as before. On magpie for Windows this is the way into the setup screen; the dashboard's Settings help page says so for reporters.

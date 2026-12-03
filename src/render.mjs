@@ -284,7 +284,8 @@ function dayHeatmap(days, { q, t, T, lang, tz, now }) {
   const monF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", month: "short" });
   const wdF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", weekday: "short" });
   const weeks = Math.floor((today - start) / 604800000) + 1;
-  let out = [0, 2, 4, 6].map((r) => `<span class="wd" style="grid-area:${r + 2}/1">${esc(wdF.format(new Date(start + r * 86400000)))}</span>`).join("");
+  // Every row gets a label cell (odd rows blank) so the sticky weekday column is solid while weeks scroll under it.
+  let out = [0, 1, 2, 3, 4, 5, 6].map((r) => `<span class="wd" style="grid-area:${r + 2}/1">${r % 2 ? "" : esc(wdF.format(new Date(start + r * 86400000)))}</span>`).join("");
   const months = [];
   for (let ms = start, i = 0; ms <= today; ms += 86400000, i++) {
     const d = isoDay(ms), col = Math.floor(i / 7) + 2, c = days.get(d);
@@ -434,12 +435,12 @@ form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padd
 .heat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
 .heat-head .ht{font-size:13px;font-weight:600;color:var(--fg)}
 .heat-head .hs{font-size:11.5px;color:var(--muted);margin-top:2px}
-.heat-scroll{overflow-x:auto;direction:rtl}
+.heat-scroll{overflow-x:auto;overflow-y:hidden;direction:rtl}
 .heat-grid{direction:ltr;display:grid;grid-template-columns:26px repeat(var(--wk),minmax(11px,1fr));grid-template-rows:14px repeat(7,auto);gap:3px;min-width:min-content}
 .heat-grid i{display:block;aspect-ratio:1;border-radius:3px}
 .heat-grid i:hover,.heat-grid i:focus,.heat-grid i:active{box-shadow:0 0 0 1.5px var(--fg-2)}
 .heat-grid .wd,.heat-grid .mo{font-size:10px;color:var(--muted);line-height:14px;white-space:nowrap}
-.heat-grid .wd{contain:size;align-self:stretch;display:flex;align-items:center}
+.heat-grid .wd{contain:size;align-self:stretch;display:flex;align-items:center;position:sticky;left:0;z-index:1;background:var(--card);box-shadow:3px 0 0 var(--card)}
 .l0{background:var(--line-2)}.l1{background:color-mix(in srgb,var(--accent) 28%,var(--line-2))}.l2{background:color-mix(in srgb,var(--accent) 50%,var(--line-2))}.l3{background:color-mix(in srgb,var(--accent) 74%,var(--line-2))}.l4{background:var(--accent)}
 .heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:10.5px;color:var(--muted);margin-top:8px}
 .heat-legend i{display:inline-block;width:11px;height:11px;border-radius:2px}
