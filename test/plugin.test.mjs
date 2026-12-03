@@ -298,6 +298,17 @@ describe("page", () => {
     const rep = await get(e2, qs).text();
     expect(rep).toContain(`href="${ok}?setup=1"`);
     expect(rep).toContain("GitHub token");
+    // magpie's Windows window: the launcher on wails.localhost can't be linked to from 127.0.0.1.
+    const win = "http://wails.localhost/_magpie/plugin/tok123/index.html";
+    expect(parseQuery(new URLSearchParams("back=" + encodeURIComponent(win))).back).toBe(win);
+    const wq = "?lang=zh&theme=dark&back=" + encodeURIComponent(win);
+    const repWin = await get(e2, wq).text();
+    expect(repWin).not.toContain(`${win}?setup=1`);
+    expect(repWin).toMatch(/href="settings\?[^"]*back=/);
+    const help = await get(e2, "settings" + wq).text();
+    expect(help).toContain("Windows 版 magpie");
+    expect(help).toMatch(/href="\.\/\?[^"]*back=/);
+    expect(help).not.toMatch(/<script/i);
     expect(rep).toContain("credentials.json");
     expect(await get(e2, "").text()).not.toContain("⚙");
     e2.stop();

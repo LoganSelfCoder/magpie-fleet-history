@@ -1,7 +1,7 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
 import { dataVersion, queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
-import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, settingsHref } from "./render.mjs";
+import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, renderSettingsHelp, settingsHref } from "./render.mjs";
 import { translator } from "./i18n.mjs";
 import { redact, VERSION } from "./config.mjs";
 
@@ -64,6 +64,11 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
     const s = engine.status();
     const body = JSON.stringify({ ok: !s.lastError, version: VERSION, role: engine.options.role, computer: engine.identity.id, ...s }, null, 1);
     return new Response(redact(body), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  }
+
+  if (p.endsWith("/settings")) {
+    const q = parseQuery(url.searchParams);
+    return html(renderSettingsHelp(q, pageLang(q, engine.options)));
   }
 
   if (url.searchParams.get("sync") === "1") {

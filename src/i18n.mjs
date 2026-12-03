@@ -47,6 +47,11 @@ const en = {
   repRepo: "Repo", repRepoNone: "not set (local only)", repToken: "GitHub token", found: "found", missing: "missing",
   tokenHow: "write {json} to {file}, then {again}", checkAgain: "check again",
   lastProblemRep: "Last problem: {e}", pageFailed: "Page failed: {e}",
+  setWhy: "magpie on Windows doesn't let a plugin's page open the settings screen directly. To get there:",
+  setStep1: "Press ↻ (Reload) at the top right of magpie's window, or click Fleet Usage History in the sidebar.",
+  setStep2: "On the “Opening Fleet Usage History…” screen, press ⚙ Settings. It stays up for 2 seconds.",
+  setAlt: "The same options can also be edited on magpie's Plugins page.",
+  setBack: "Back",
 };
 
 const zh = {
@@ -83,6 +88,11 @@ const zh = {
   repRepo: "仓库", repRepoNone: "未设置（仅本地）", repToken: "GitHub 令牌", found: "已找到", missing: "缺失",
   tokenHow: "把 {json} 写进 {file}，然后{again}", checkAgain: "重新检测",
   lastProblemRep: "上次出错：{e}", pageFailed: "页面出错：{e}",
+  setWhy: "Windows 版 magpie 不允许插件页面直接打开设置页。这样进入设置：",
+  setStep1: "点 magpie 窗口右上角的 ↻（刷新），或者点左侧栏的「多机长期用量」。",
+  setStep2: "在「正在打开多机长期用量…」画面上点「⚙ 设置」。这个画面会停留 2 秒。",
+  setAlt: "这些选项也可以在 magpie 的「插件」页里直接修改。",
+  setBack: "返回",
 };
 
 const zhTW = {
@@ -119,6 +129,11 @@ const zhTW = {
   repRepo: "儲存庫", repRepoNone: "未設定（僅本機）", repToken: "GitHub 權杖", found: "已找到", missing: "缺少",
   tokenHow: "把 {json} 寫進 {file}，然後{again}", checkAgain: "重新檢測",
   lastProblemRep: "上次出錯：{e}", pageFailed: "頁面出錯：{e}",
+  setWhy: "Windows 版 magpie 不允許外掛頁面直接開啟設定頁。這樣進入設定：",
+  setStep1: "點 magpie 視窗右上角的 ↻（重新整理），或者點左側欄的「多機長期用量」。",
+  setStep2: "在「正在開啟多機長期用量…」畫面上點「⚙ 設定」。這個畫面會停留 2 秒。",
+  setAlt: "這些選項也可以在 magpie 的「外掛」頁裡直接修改。",
+  setBack: "返回",
 };
 
 Object.assign(en, {

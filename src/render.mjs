@@ -69,7 +69,31 @@ export function parseBack(raw) {
   }
 }
 
-export const settingsHref = (q) => (q.back ? `${q.back}?setup=1` : "");
+/**
+ * magpie's Windows window serves its pages from http://wails.localhost, which only its
+ * own frames can open: this page comes straight from 127.0.0.1 there (magpie.service is
+ * "" in the app window), so a link back to the launcher goes out to the network and is
+ * refused. The Settings button then opens a page of ours that says how to get there.
+ */
+export function backUnreachable(back) {
+  try {
+    return new URL(back).hostname === "wails.localhost";
+  } catch {
+    return false;
+  }
+}
+
+/** Query that keeps the page's look and the way back across our own pages. */
+export function keepQuery(q) {
+  const p = new URLSearchParams();
+  if (q.theme) p.set("theme", q.theme);
+  if (q.tk) p.set("tk", q.tk);
+  if (q.back) p.set("back", q.back);
+  if (q.lang) p.set("lang", q.lang);
+  return p.toString();
+}
+
+export const settingsHref = (q) => (!q.back ? "" : backUnreachable(q.back) ? `settings?${keepQuery(q)}` : `${q.back}?setup=1`);
 
 // magpie window theme tokens, handed over by page/boot.js as "?tk=bg:1a1a1e,fg:ededf1,…".
 // Only known keys and hex colours pass, so nothing but a colour reaches the CSS.
@@ -634,4 +658,22 @@ ${body}
 export function renderError(message, lang = "en") {
   const t = translator(lang);
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${esc(t("title"))}</title><style>body{font:13px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:16px 18px;margin:0}</style></head><body><h1 style="font-size:18px">${esc(t("title"))}</h1><p>${esc(message)}</p></body></html>`;
+}
+
+/** The Settings button's page where the launcher can't be linked to (see backUnreachable). */
+export function renderSettingsHelp(q, lang = "en") {
+  const t = translator(lang);
+  const T = (k, v) => esc(t(k, v));
+  const back = `./?${esc(keepQuery(q))}`;
+  return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${T("title")}</title>
+<style>:root{color-scheme:light dark}body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:16px 20px;margin:0;max-width:640px}
+h1{font-size:18px;margin:0 0 8px}ol{padding-left:20px}li{margin:4px 0}.muted{opacity:.7}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6%,transparent);color:inherit;font-size:12.5px;text-decoration:none}
+.btn:hover{background:color-mix(in srgb,CanvasText 12%,transparent)}</style></head><body>
+<h1>⚙ ${T("settings")}</h1>
+<p>${T("setWhy")}</p>
+<ol><li>${T("setStep1")}</li><li>${T("setStep2")}</li></ol>
+<p class="muted">${T("setAlt")}</p>
+<p><a class="btn" href="${back}">← ${T("setBack")}</a></p>
+</body></html>`;
 }
