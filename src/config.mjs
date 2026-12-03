@@ -5,7 +5,8 @@ import path from "node:path";
 import crypto from "node:crypto";
 
 export const PLUGIN_ID = "magpie-fleet-history";
-export const VERSION = "0.4.0";
+// The version lives only in package.json.
+export const VERSION = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 export const DATA_DIR_ENV = "MAGPIE_FLEET_HISTORY_DATA_DIR";
 export const TOKEN_ENV = "MAGPIE_FLEET_HISTORY_GITHUB_TOKEN";
 

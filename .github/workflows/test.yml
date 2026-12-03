@@ -17,7 +17,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - run: bun test
+      - name: Version and changelog
+        if: github.event_name == 'pull_request' && runner.os == 'Linux'
+        run: bun scripts/check-version.mjs origin/${{ github.base_ref }}
