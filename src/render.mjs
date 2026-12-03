@@ -677,6 +677,7 @@ pre{padding:8px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6
 <h1>⚙ ${T("settings")}</h1>
 <p>${T("setWhy")}</p>
 <ol><li>${T("setStep1")}</li><li>${T("setStep2")}</li><li>${T("setStep3")}</li></ol>
+${options.role === "reporter" ? `<p>${T("setHome")}</p>` : ""}
 <p>${T("setNow")}</p>
 <pre>${esc(JSON.stringify(SETTABLE.reduce((o, k) => ((o[k] = options[k] ?? ""), o), {}), null, 2))}</pre>
 <table>${SETTABLE.map((k) => `<tr><td><code>${k}</code></td><td>${T("opt." + k)}</td></tr>`).join("")}</table>

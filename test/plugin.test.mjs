@@ -244,6 +244,10 @@ describe("page", () => {
     // before "submit" fires, so Save must not depend on submitting the form.
     expect(html).not.toMatch(/type="submit"/);
     expect(boot).toMatch(/\$\("save"\)\.onclick = save;/);
+    // Reporters stop on a home screen (View details / Settings) instead of auto-opening.
+    expect(html).toContain('id="home"');
+    expect(html).toContain('id="toDetails"');
+    expect(boot).toMatch(/else showHome\(\);/);
     expect(html).not.toContain('type="module"');
     expect(boot).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|\bimport\b/);
     expect(boot).toContain("location.replace");
@@ -314,6 +318,7 @@ describe("page", () => {
     expect(help).toContain("扩展 → 插件");
     expect(help).toContain("&quot;role&quot;: &quot;reporter&quot;");
     expect(help).not.toMatch(/githubToken|dataDir/);
+    expect(help).toContain("首页上有「⚙ 设置」");
     expect(help).toMatch(/href="\.\/\?[^"]*back=/);
     expect(help).not.toMatch(/<script/i);
     expect(rep).toContain("credentials.json");

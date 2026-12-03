@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.6] - 2026-12-03
+
+- Reporters no longer jump straight to the page. Opening the plugin on a reporter-only machine shows a short home screen with this machine's repo and name, View details (the upload page) and ⚙ Settings. Aggregator and both open the dashboard as before. On magpie for Windows this is the way into the setup screen; the dashboard's Settings help page says so for reporters.
+- No action needed.
+
 ## [0.4.5] - 2026-12-03
 
 - Save on the setup screen works in magpie for Windows. magpie shows that screen in a sandbox that doesn't allow forms, and Chromium (which magpie for Windows uses) silently drops a form's submission there, so pressing Save did nothing. Save is now an ordinary button; Enter in a field still saves. Saving itself was never the problem: magpie for Windows stores options from this screen fine.
