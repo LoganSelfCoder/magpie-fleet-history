@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { mockFeed, mockGitHub, row, tmpDir } from "./mocks.mjs";
-import { redact, normalizeOptions, resolveIdentity, readToken, writeToken, recordRole } from "../src/config.mjs";
+import { redact, normalizeOptions, resolveIdentity, readToken, writeToken, recordRole, VERSION } from "../src/config.mjs";
 import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
@@ -328,6 +328,15 @@ describe("setup", () => {
 });
 
 describe("config and safety", () => {
+  test("version comes from package.json and has changelog entries", () => {
+    const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(VERSION).toBe(pkg.version);
+    expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
+    for (const f of ["CHANGELOG.md", "CHANGELOG.zh-CN.md"]) {
+      expect(fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")).toContain(`## [${VERSION}]`);
+    }
+  });
+
   test("token redaction in text and in errors", async () => {
     const pat = "github_pat_" + "FAKE_test_only_" + "x".repeat(40);
     const classic = "ghp_" + "a".repeat(36);

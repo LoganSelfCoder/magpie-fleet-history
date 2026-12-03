@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
+
+## [0.4.1] - 2026-12-03
+
+- Published on npm, so magpie installs a fixed version and `magpie plugin update` moves to the newest release.
+- The version is read from package.json only.
+- No action needed.
+
+## [0.4.0] - 2026-12-02
+
+- Tap, long-press or hover a chart bar or heatmap day to see its details.
+- Heatmap rows are evenly spaced on a phone.
+- Faster pages: indexes for the machine, model and agent lists; pages are cached until the archive changes and the other tabs are rendered in the background.
+- The first start after upgrading builds the indexes and takes a few seconds longer. No action needed.
+
+## [0.3.0] - 2026-12-02
+
+Shipped in several pull requests that kept the 0.3.0 label (#2 to #6):
+
+- Setup screen on the page: pick the role and switch it any time.
+- Settings link works in the desktop app; buttons on the reporter page.
+- Today, 24 h and custom ranges; the page language follows magpie or a setting.
+- Overview, Requests and Sessions tabs; phone layout.
+- Daily usage heatmap for the last 53 weeks; the range starts at Today; simpler machine and agent menus.
+
+## [0.2.0] - 2026-12-02
+
+- Forwarded calls are matched by each reporter's published host name.
+
+## [0.1.0] - 2026-12-02
+
+- First release: reporters push their per-call usage to a private GitHub repo, one aggregator shows every machine.
