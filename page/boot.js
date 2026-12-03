@@ -129,8 +129,11 @@
     var sync = function () { $("role").textContent = tr(roleOf($("upload").checked, $("view").checked) || "none"); };
     $("upload").onchange = sync; $("view").onchange = sync; sync();
     $("cancel").onclick = launch;
-    f.onsubmit = async function (ev) {
-      ev.preventDefault();
+    // No form submission: magpie sandboxes this page without allow-forms, and Chromium
+    // (magpie for Windows uses WebView2) then drops the submit before any "submit" event
+    // fires, so Save did nothing there. Save is a plain button; Enter in a field saves too.
+    var save = async function () {
+      if ($("save").disabled) return;
       var err = $("err");
       err.textContent = "";
       var newRole = roleOf($("upload").checked, $("view").checked);
@@ -146,7 +149,7 @@
       next.role = newRole; next.repo = repo; next.deviceName = name; next.timeZone = tzv; next.setupDone = true; next.language = $("language").value;
       $("save").disabled = true;
       try {
-        // magpie for Windows (0.1.4916) never answers options.set from this page; don't wait forever.
+        // Don't wait forever if magpie never answers.
         var saved = await Promise.race([mg.options.set(next), new Promise(function (_, no) {
           setTimeout(function () { no(new Error("timeout")); }, 10000);
         })]);
@@ -161,6 +164,11 @@
       f.hidden = true;
       $("status").hidden = false;
       setTimeout(launch, 3000);
+    };
+    $("save").onclick = save;
+    f.onsubmit = function (ev) { ev.preventDefault(); save(); };
+    f.onkeydown = function (ev) {
+      if (ev.key === "Enter" && ev.target && ev.target.tagName === "INPUT") { ev.preventDefault(); save(); }
     };
     $("status").hidden = true;
     f.hidden = false;

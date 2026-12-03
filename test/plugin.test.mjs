@@ -240,6 +240,10 @@ describe("page", () => {
     const root = path.join(import.meta.dir, "..");
     const html = fs.readFileSync(path.join(root, "page/index.html"), "utf8");
     const boot = fs.readFileSync(path.join(root, "page/boot.js"), "utf8");
+    // Sandboxed without allow-forms: Chromium (magpie for Windows) drops form submissions
+    // before "submit" fires, so Save must not depend on submitting the form.
+    expect(html).not.toMatch(/type="submit"/);
+    expect(boot).toMatch(/\$\("save"\)\.onclick = save;/);
     expect(html).not.toContain('type="module"');
     expect(boot).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|\bimport\b/);
     expect(boot).toContain("location.replace");

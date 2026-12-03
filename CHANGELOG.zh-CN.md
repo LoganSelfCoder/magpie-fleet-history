@@ -2,6 +2,11 @@
 
 插件的重要变更。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)，哪类改动升哪一位见 [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases)。
 
+## [0.4.5] - 2026-12-03
+
+- 修复 Windows 版 magpie 里设置页点「保存」没反应的问题。magpie 把这个页面放在不允许提交表单的沙箱里，Windows 版 magpie 用的 Chromium 会直接丢掉表单提交，所以点保存什么都不发生。现在「保存」改成普通按钮，在输入框里按回车也能保存。保存本身没有问题：Windows 版 magpie 能正常存下这个页面提交的选项。
+- 无需手动操作。
+
 ## [0.4.4] - 2026-12-03
 
 - 继续修 Windows 上的设置。Windows 版 magpie 不会保存插件自己设置页里的选项，窗口右上角的 ↻ 刷新的是模型列表而不是页面，所以 0.4.3 的进入方式行不通。现在「⚙ 设置」说明页改成告诉你在 magpie 里修改选项（扩展 → 插件 → 已安装 → Fleet Usage History → 选项），并列出本机当前选项的 JSON 和每一项的含义。启动页上那个 2 秒的「⚙ 设置」按钮已删除。

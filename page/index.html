@@ -39,7 +39,7 @@ body { margin: 0; padding: 24px; }
   <label class="field"><span data-t="lang">Language</span><select id="language"><option value="" data-t="langAuto">Same as magpie</option><option value="en">English</option><option value="zh">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
   <p class="hint" data-t="tokenHint">The GitHub token is never entered here: options are stored in plain text. Put <code>{"githubToken": "…"}</code> in <code>credentials.json</code> in the plugin's data dir; the next page says whether it was found and where the file goes.</p>
   <p class="err" id="err" role="alert"></p>
-  <div class="row"><button type="submit" id="save" data-t="save">Save</button><button type="button" id="cancel" hidden data-t="cancel">Cancel</button></div>
+  <div class="row"><button type="button" id="save" data-t="save">Save</button><button type="button" id="cancel" hidden data-t="cancel">Cancel</button></div>
 </form>
 <script src="_magpie/bridge.js"></script>
 <script src="boot.js"></script>
