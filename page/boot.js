@@ -23,6 +23,8 @@
   var STR = {
     zh: {
       opening: "正在打开多机长期用量…", h1: "设置多机长期用量",
+      homeH1: "多机长期用量", homeRole: "本机是上传端：把本机用量上传到归档仓库，统计在别的电脑上看。",
+      toDetails: "查看详情", toSetup: "⚙ 设置", homeInfo: "仓库 {repo} · 本机名称 {name}", nameAuto: "（magpie 里的电脑名）",
       intro: "选择本机的用途。之后随时可以从插件页面上的「设置」回到这里。", legend: "本机",
       up: "把本机用量上传到归档仓库", upHint: "保留超过 magpie 90 天的调用记录，供显示统计的电脑查看。",
       view: "在本机查看全部电脑的用量", viewHint: "读取归档仓库并在本机保存一份副本。首次同步会下载全部历史，可能要几分钟。",
@@ -38,6 +40,8 @@
     },
     "zh-TW": {
       opening: "正在開啟多機長期用量…", h1: "設定多機長期用量",
+      homeH1: "多機長期用量", homeRole: "本機是上傳端：把本機用量上傳到歸檔儲存庫，統計在別的電腦上看。",
+      toDetails: "查看詳情", toSetup: "⚙ 設定", homeInfo: "儲存庫 {repo} · 本機名稱 {name}", nameAuto: "（magpie 裡的電腦名稱）",
       intro: "選擇本機的用途。之後隨時可以從外掛頁面上的「設定」回到這裡。", legend: "本機",
       up: "把本機用量上傳到歸檔儲存庫", upHint: "保留超過 magpie 90 天的呼叫記錄，供顯示統計的電腦查看。",
       view: "在本機查看全部電腦的用量", viewHint: "讀取歸檔儲存庫並在本機保存一份副本。首次同步會下載全部歷史，可能要幾分鐘。",
@@ -52,6 +56,7 @@
       saved: "已儲存，正在用新設定啟動外掛…", noAnswer: "magpie 沒有回應儲存。請在 magpie 左側「擴充 → 外掛 → 已安裝」裡選「Fleet Usage History」，在「選項」裡修改。", down: "多機長期用量服務沒有回應（127.0.0.1:{port}）。請確認外掛已開啟，然後重新整理。"
     },
     en: {
+      homeInfo: "Repo {repo} · machine name {name}", nameAuto: "(magpie's computer name)",
       reporter: "Role: reporter. This machine uploads; the dashboard is on another machine.",
       aggregator: "Role: aggregator. This machine shows the dashboard and uploads nothing.",
       both: "Role: both. This machine uploads and shows the dashboard.", none: "Pick at least one.",
@@ -105,6 +110,7 @@
       if (!/^(?:javascript|data|blob|file|about|vbscript):$/i.test(here.protocol)) add("back", here.href);
     } catch (e) {}
     $("setup").hidden = true;
+    $("home").hidden = true;
     $("status").hidden = false;
     setTimeout(function () {
       $("status").textContent = tr("down").replace("{port}", port);
@@ -128,7 +134,7 @@
     $("language").value = pickLang(opts.language) || "";
     var sync = function () { $("role").textContent = tr(roleOf($("upload").checked, $("view").checked) || "none"); };
     $("upload").onchange = sync; $("view").onchange = sync; sync();
-    $("cancel").onclick = launch;
+    $("cancel").onclick = showHome;
     // No form submission: magpie sandboxes this page without allow-forms, and Chromium
     // (magpie for Windows uses WebView2) then drops the submit before any "submit" event
     // fires, so Save did nothing there. Save is a plain button; Enter in a field saves too.
@@ -163,7 +169,7 @@
       $("status").textContent = tr("saved");
       f.hidden = true;
       $("status").hidden = false;
-      setTimeout(launch, 3000);
+      setTimeout(showHome, opts.role === "reporter" ? 0 : 3000);
     };
     $("save").onclick = save;
     f.onsubmit = function (ev) { ev.preventDefault(); save(); };
@@ -171,11 +177,25 @@
       if (ev.key === "Enter" && ev.target && ev.target.tagName === "INPUT") { ev.preventDefault(); save(); }
     };
     $("status").hidden = true;
+    $("home").hidden = true;
     f.hidden = false;
+  }
+
+  // A reporter has no dashboard of its own to look at, so its launcher stops on a home
+  // screen: "View details" opens the upload page, "Settings" the setup screen. This is
+  // also the way into Settings where the dashboard can't link back here (magpie for Windows).
+  function showHome() {
+    if (!(canSet && (opts.role || "reporter") === "reporter")) { launch(); return; }
+    $("setup").hidden = true;
+    $("status").hidden = true;
+    $("homeInfo").textContent = tr("homeInfo").replace("{repo}", opts.repo || "—").replace("{name}", opts.deviceName || tr("nameAuto"));
+    $("toDetails").onclick = launch;
+    $("toSetup").onclick = showSetup;
+    $("home").hidden = false;
   }
 
   var asked = /(?:^|[?&])setup=1(?:&|$)/.test(location.search);
   var canSet = !!(mg && mg.options && mg.options.set);
   if (canSet && (asked || (!opts.setupDone && !opts.repo))) showSetup();
-  else launch();
+  else showHome();
 })();

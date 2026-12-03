@@ -19,11 +19,20 @@ body { margin: 0; padding: 24px; }
 #setup .hint, #setup small { color: var(--magpie-muted, GrayText); }
 #setup .role { margin: 12px 0; font-weight: 600; }
 #setup .err { color: var(--magpie-red, #d70015); min-height: 1.4em; }
-#setup .row { display: flex; gap: 8px; margin-top: 16px; }
+#setup .row, #home .row { display: flex; gap: 8px; margin-top: 16px; }
+#home { max-width: 560px; }
+#home h1 { font-size: 18px; margin: 0 0 8px; }
+#home .hint { color: var(--magpie-muted, GrayText); }
 </style>
 </head>
 <body>
 <p id="status" data-t="opening">Opening Fleet Usage History…</p>
+<div id="home" hidden>
+  <h1 data-t="homeH1">Fleet Usage History</h1>
+  <p data-t="homeRole">This machine is a reporter: it uploads its usage to the archive repo. The dashboard is on another machine.</p>
+  <p class="hint" id="homeInfo"></p>
+  <div class="row"><button type="button" id="toDetails" data-t="toDetails">View details</button><button type="button" id="toSetup" data-t="toSetup">⚙ Settings</button></div>
+</div>
 <form id="setup" hidden novalidate>
   <h1 data-t="h1">Set up Fleet Usage History</h1>
   <p class="hint" data-t="intro">Pick what this machine does. You can come back here any time from Settings on the plugin's page.</p>
