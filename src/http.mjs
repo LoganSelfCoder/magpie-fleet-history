@@ -1,6 +1,6 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
-import { queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
+import { dataVersion, queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
 import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, settingsHref } from "./render.mjs";
 import { translator } from "./i18n.mjs";
 import { redact, VERSION } from "./config.mjs";
@@ -24,7 +24,37 @@ export function allowedHost(host, port) {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}` || host === `[::1]:${port}`;
 }
 
-export function handle(engine, req, port, now = Date.now()) {
+const PAGE_TTL = 60000;
+const PAGE_CACHE_MAX = 30;
+const caches = new WeakMap();
+const cacheOf = (engine) => caches.get(engine) || (caches.set(engine, new Map()), caches.get(engine));
+function remember(cache, k, v) {
+  cache.delete(k);
+  cache.set(k, v);
+  while (cache.size > PAGE_CACHE_MAX) cache.delete(cache.keys().next().value);
+}
+const metaMemo = new WeakMap();
+
+function renderFor(engine, db, q, s, now) {
+  const t = translator(pageLang(q, engine.options));
+  const { since, until } = rangeBounds(q, engine.options.timeZone, now);
+  const base = { since, until, computer: q.computer, model: q.model, agent: q.agent };
+  const view = queryView(db, base);
+  const v = dataVersion(db);
+  let m = metaMemo.get(db);
+  if (!m || m.v !== v) metaMemo.set(db, (m = { v, meta: queryMeta(db) }));
+  const meta = m.meta;
+  let extra = null;
+  if (q.view === "requests") extra = queryRequests(db, { ...base, search: q.search }, { limit: PAGE_SIZE.requests, offset: q.page * PAGE_SIZE.requests });
+  else if (q.view === "sessions") extra = querySessions(db, base, { sort: q.sort, limit: PAGE_SIZE.sessions, offset: q.page * PAGE_SIZE.sessions });
+  const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
+  const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
+  // The daily heatmap always covers the last 53 weeks, whatever the range.
+  const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
+  return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours });
+}
+
+export function handle(engine, req, port, now = Date.now(), warm = true) {
   const url = new URL(req.url);
   if (!allowedHost(req.headers.get("host") || "", port)) return new Response("forbidden", { status: 403 });
   if (req.method !== "GET" && req.method !== "HEAD") return new Response("method not allowed", { status: 405 });
@@ -50,21 +80,33 @@ export function handle(engine, req, port, now = Date.now()) {
     const s = engine.status();
     const q = parseQuery(url.searchParams);
     lang = pageLang(q, engine.options);
-    const t = translator(lang);
     const db = engine.store();
     if (!db) return html(renderReporterOnly(engine, s, q, lang));
-    const { since, until } = rangeBounds(q, engine.options.timeZone, now);
-    const base = { since, until, computer: q.computer, model: q.model, agent: q.agent };
-    const view = queryView(db, base);
-    const meta = queryMeta(db);
-    let extra = null;
-    if (q.view === "requests") extra = queryRequests(db, { ...base, search: q.search }, { limit: PAGE_SIZE.requests, offset: q.page * PAGE_SIZE.requests });
-    else if (q.view === "sessions") extra = querySessions(db, base, { sort: q.sort, limit: PAGE_SIZE.sessions, offset: q.page * PAGE_SIZE.sessions });
-    const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
-    const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
-    // The daily heatmap always covers the last 53 weeks, whatever the range.
-    const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
-    return html(renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours }));
+    const key = `${url.search}|${dataVersion(db)}|${s.lastRunAt}|${s.running}|${s.lastError ? 1 : 0}`;
+    const cache = cacheOf(engine);
+    const hit = cache.get(url.search);
+    if (hit && hit.key === key && now - hit.at < PAGE_TTL) return html(hit.body);
+    const body = renderFor(engine, db, q, s, now);
+    remember(cache, url.search, { key, at: now, body });
+    // Render the other tabs in the background so switching to them is instant.
+    if (warm) setTimeout(() => {
+      for (const v of ["overview", "requests", "sessions"]) {
+        if (v === q.view) continue;
+        const p = new URLSearchParams(url.searchParams);
+        if (v === "overview") p.delete("v"); else p.set("v", v);
+        p.delete("p");
+        const search = p.toString() ? `?${p}` : "";
+        try {
+          const st = engine.status();
+          const k = `${search}|${dataVersion(db)}|${st.lastRunAt}|${st.running}|${st.lastError ? 1 : 0}`;
+          const c = cache.get(search);
+          if (c && c.key === k) continue;
+          const t0 = Date.now();
+          remember(cache, search, { key: k, at: t0, body: renderFor(engine, db, parseQuery(p), st, t0) });
+        } catch { /* best effort */ }
+      }
+    }, 30);
+    return html(body);
   } catch (e) {
     return html(renderError(translator(lang)("pageFailed", { e: redact(e && e.message) }), lang), 500);
   }
