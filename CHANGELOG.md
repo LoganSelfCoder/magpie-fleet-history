@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.5] - 2026-12-03
+
+- Save on the setup screen works in magpie for Windows. magpie shows that screen in a sandbox that doesn't allow forms, and Chromium (which magpie for Windows uses) silently drops a form's submission there, so pressing Save did nothing. Save is now an ordinary button; Enter in a field still saves. Saving itself was never the problem: magpie for Windows stores options from this screen fine.
+- No action needed.
+
 ## [0.4.4] - 2026-12-03
 
 - Settings on Windows, take two. magpie for Windows doesn't save options from the plugin's own screen, and ↻ in its window reloads the model list, not the page, so 0.4.3's way in didn't work. The ⚙ Settings page now says to edit the options in magpie (Extensions → Plugins → Installed → Fleet Usage History → Options), shows this machine's options as JSON and what each one does. The launcher's 2-second ⚙ Settings button is gone.
