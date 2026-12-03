@@ -2,6 +2,11 @@
 
 插件的重要变更。版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)，哪类改动升哪一位见 [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases)。
 
+## [0.4.2] - 2026-12-03
+
+- 升级时如果端口还被旧的插件进程占着，页面会自动重试并恢复；以前页面会一直打不开，直到 magpie 重启（同步不受影响）。日志里会记录重试。
+- 无需手动操作。
+
 ## [0.4.1] - 2026-12-03
 
 - 发布到 npm：magpie 安装固定版本，`magpie plugin update` 升到最新发布的版本。

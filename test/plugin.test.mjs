@@ -11,7 +11,7 @@ import { runAggregator } from "../src/aggregator.mjs";
 import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
-import { handle } from "../src/http.mjs";
+import { handle, serveWithRetry } from "../src/http.mjs";
 import { withLock } from "../src/lock.mjs";
 
 const SELF = "aaaaaaaaaaaaaaaa";
@@ -328,6 +328,20 @@ describe("setup", () => {
 });
 
 describe("config and safety", () => {
+  test("page server retries until a busy port frees up", async () => {
+    const blocker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("old") });
+    const port = blocker.port;
+    const logs = [];
+    const s = serveWithRetry({}, port, { every: 50, log: (m) => logs.push(m) });
+    expect(s.server).toBe(null);
+    blocker.stop(true);
+    for (let i = 0; i < 40 && !s.server; i++) await Bun.sleep(25);
+    expect(s.server).not.toBe(null);
+    expect(logs[0]).toContain(`port ${port} busy`);
+    expect(logs.at(-1)).toContain(`page on port ${port}`);
+    s.stop();
+  });
+
   test("version comes from package.json and has changelog entries", () => {
     const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     expect(VERSION).toBe(pkg.version);
