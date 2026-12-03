@@ -276,6 +276,12 @@ describe("page", () => {
     expect(await get(e1, "?range=custom&from=2026-01-01&to=2026-01-31").text()).toContain("2026-01-01 → 2026-01-31");
     // Tabs: overview has the heatmap; requests and sessions render their tables, with no script.
     expect(zhPage).toContain('class="heat-grid"');
+    // Heatmap cells and chart bars carry their details for hover, tap and long press; no title tooltips.
+    expect(zhPage).toMatch(/<i class="l\d" style="grid-area:\d+\/\d+" tabindex="-1" data-tip="[^"]+"><\/i>/);
+    expect(zhPage).toContain('<div class="chart" role="img"');
+    expect(zhPage).not.toMatch(/<i [^>]*title=/);
+    // A repeat request is served from the page cache.
+    expect(await get(e1, "?lang=zh-CN&range=today").text()).toBe(zhPage);
     expect(zhPage).toContain("用量热力图");
     expect(zhPage).toContain("请求");
     const req = await get(e1, "?v=requests&range=all&lang=zh").text();

@@ -42,7 +42,12 @@ export function openStore(dataDir) {
       CREATE INDEX calls_ts ON calls(ts);`);
     db.query("DELETE FROM kv WHERE k='builtAt'").run();
   }
-  db.exec("CREATE INDEX IF NOT EXISTS calls_session ON calls(session)");
+  // Covering indexes for the machine, model and agent lists every page needs (seconds -> milliseconds on a large archive).
+  db.exec(`CREATE INDEX IF NOT EXISTS calls_session ON calls(session);
+    CREATE INDEX IF NOT EXISTS calls_computer_ts ON calls(computer, ts);
+    CREATE INDEX IF NOT EXISTS calls_model ON calls(model);
+    CREATE INDEX IF NOT EXISTS calls_agent ON calls(agent, agent_name);
+    CREATE INDEX IF NOT EXISTS raw_source_via ON raw(source, via);`);
   return db;
 }
 
@@ -226,6 +231,11 @@ export function querySessions(db, filter, { sort = "tokens", limit = 50, offset 
   const toks = all.map((s) => s.tokens).sort((a, b) => a - b);
   const pct = (p) => (toks.length ? toks[Math.min(toks.length - 1, Math.floor(p * toks.length))] : 0);
   return { total, rows: sorted.slice(offset, offset + limit), median: pct(0.5), p90: pct(0.9) };
+}
+
+/** Changes whenever this or another connection writes: a cache key for anything derived from the archive. */
+export function dataVersion(db) {
+  return `${db.query("PRAGMA data_version").get().data_version}.${db.query("SELECT total_changes() n").get().n}`;
 }
 
 export function queryMeta(db) {

@@ -202,22 +202,16 @@ export function foldHours(buckets, since, now, timeZone) {
 
 function chart(slots, t, title) {
   if (!slots.length) return `<div class="empty">${esc(t("noCalls"))}</div>`;
-  const W = 1000, H = 160;
   const max = niceMax(Math.max(...slots.map((d) => d.cost)));
-  const slot = W / slots.length;
-  const gap = slot > 6 ? Math.min(slot * 0.22, 6) : slot > 2 ? 1 : 0;
-  const bw = Math.max(0.8, slot - gap);
-  const r = Math.min(3, bw / 2);
-  const bars = slots.map((d, i) => {
-    const h = d.cost > 0 ? Math.max(2, (d.cost / max) * H) : 0;
-    const x = i * slot + gap / 2;
-    const tip = `<title>${esc(d.tip)} · ${fmtCost(d.cost)} · ${esc(t("callsN", { n: fmtInt(d.calls) }))}</title>`;
-    if (!h) return `<rect class="z" x="${x.toFixed(1)}" y="${H - 1}" width="${bw.toFixed(1)}" height="1">${tip}</rect>`;
-    return `<rect x="${x.toFixed(1)}" y="${(H - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${r.toFixed(1)}">${tip}</rect>`;
+  // Gap between bars as a share of each slot, like the old SVG chart.
+  const g = slots.length <= 60 ? 11 : slots.length <= 160 ? 6 : 0;
+  const bars = slots.map((d) => {
+    const h = d.cost > 0 ? Math.max(1.5, (d.cost / max) * 100) : 0;
+    const tip = `${d.tip}\n${fmtCost(d.cost)} · ${t("callsN", { n: fmtInt(d.calls) })}`;
+    return `<i${h ? "" : ' class="z"'} style="--h:${h.toFixed(1)}%" tabindex="-1" data-tip="${esc(tip)}"></i>`;
   }).join("");
-  const grid = [0.5, 1].map((f) => `<line x1="0" x2="${W}" y1="${(H - f * H).toFixed(1)}" y2="${(H - f * H).toFixed(1)}"/>`).join("");
   return `<div class="chart-head"><span>${esc(title)}</span><span>${fmtCost(max)}</span></div>
-<svg class="chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(title)}"><g class="grid">${grid}</g>${bars}</svg>
+<div class="chart" role="img" aria-label="${esc(title)}" style="--w:${100 - g}%">${bars}</div>
 <div class="axis"><span>${esc(slots[0].label)}</span><span>${esc(slots[Math.floor(slots.length / 2)].label)}</span><span>${esc(slots[slots.length - 1].label)}</span></div>`;
 }
 
@@ -272,7 +266,7 @@ function dayHeatmap(days, { q, t, T, lang, tz, now }) {
     const d = isoDay(ms), col = Math.floor(i / 7) + 2, c = days.get(d);
     if (d.endsWith("-01") || i === 0) months.push([col, ms]);
     const tip = `${dateF.format(new Date(ms))}\n${t("heatDayTip", { t: fmtTok(c?.tokens || 0), n: fmtInt(c?.calls || 0), c: fmtCost(c?.cost || 0) })}`;
-    out += `<i class="l${level(val(c))}" style="grid-area:${(i % 7) + 2}/${col}" title="${esc(tip)}"></i>`;
+    out += `<i class="l${level(val(c))}" style="grid-area:${(i % 7) + 2}/${col}" tabindex="-1" data-tip="${esc(tip)}"></i>`;
   }
   // A month label sits over the week it starts in and runs to the next label; drop one that would be cramped.
   const labels = months.filter(([col], k) => (months[k + 1] ? months[k + 1][0] : weeks + 2) - col >= 2);
@@ -330,6 +324,7 @@ const STYLE = `
 --bg:#1a1a1e;--fg:#ededf1;--fg-2:#b9b9c1;--line:#333339;--line-2:#2c2c32;--card:#232327;--muted:#9c9ca6;--accent:#a5b4fc;--accent-soft:#2b2c47;--accent-fg:#14142a;--green:#6fd99b;--amber:#f2b544;--red:#f28b82}
 :root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box}
+@view-transition{navigation:auto}
 html{background:var(--bg)}
 body{margin:0;padding:14px 18px 28px;font:13px/1.45 var(--font);color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
@@ -355,7 +350,10 @@ details.menu .pop a.on{background:var(--accent-soft);color:var(--accent)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:2px 4px 2px 9px;border-radius:6px;background:var(--accent-soft);color:var(--accent);font-size:12px;margin-left:6px}
 .chip a{padding:0 5px;border-radius:4px}
 .chip a:hover{background:color-mix(in srgb,var(--accent) 20%,transparent)}
-.card{background:var(--card);border-radius:10px;box-shadow:0 0 0 .5px var(--line);margin-bottom:12px}
+.card{background:var(--card);border-radius:10px;box-shadow:0 0 0 .5px var(--line);margin-bottom:12px;position:relative}
+[data-tip]{cursor:pointer;outline:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+[data-tip]:hover::after,[data-tip]:focus::after,[data-tip]:active::after{content:attr(data-tip);position:absolute;z-index:5;top:8px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 24px);white-space:pre-line;text-align:center;font-style:normal;
+  font-size:12px;line-height:1.45;color:var(--fg);background:var(--card);border-radius:8px;padding:6px 10px;box-shadow:0 0 0 .5px var(--line),0 6px 20px rgba(0,0,0,.28);pointer-events:none;font-variant-numeric:tabular-nums}
 .pad{padding:12px 14px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr)}
 .stats>div{padding:12px 14px;border-left:1px solid var(--line)}
@@ -365,11 +363,11 @@ details.menu .pop a.on{background:var(--accent-soft);color:var(--accent)}
 .stats .s{font-size:11.5px;color:var(--muted);margin-top:2px}
 @media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}.stats>div:nth-child(3){border-left:0}.stats>div:nth-child(n+3){border-top:1px solid var(--line)}}
 .chart-head{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:6px}
-.chart{display:block;width:100%;height:160px}
-.chart rect{fill:var(--accent)}
-.chart rect.z{fill:var(--line)}
-.chart rect:hover{fill:color-mix(in srgb,var(--accent) 75%,var(--fg))}
-.chart .grid line{stroke:var(--line-2);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:3 3}
+.chart{display:flex;align-items:stretch;height:160px;background:linear-gradient(var(--line-2),var(--line-2)) 0 0/100% 1px no-repeat,linear-gradient(var(--line-2),var(--line-2)) 0 50%/100% 1px no-repeat}
+.chart i{flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.chart i::before{content:"";display:block;width:var(--w);height:var(--h);min-height:1px;border-radius:3px 3px 0 0;background:var(--accent)}
+.chart i.z::before{background:var(--line)}
+.chart i:hover::before,.chart i:focus::before,.chart i:active::before{background:color-mix(in srgb,var(--accent) 70%,var(--fg))}
 .axis{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px}
 .sec{display:flex;align-items:baseline;justify-content:space-between;margin:18px 2px 8px;font-size:12px;color:var(--muted)}
 .sec h2{margin:0;font-size:12.5px;font-weight:600;color:var(--fg-2)}
@@ -415,9 +413,9 @@ form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padd
 .heat-scroll{overflow-x:auto;direction:rtl}
 .heat-grid{direction:ltr;display:grid;grid-template-columns:26px repeat(var(--wk),minmax(11px,1fr));grid-template-rows:14px repeat(7,auto);gap:3px;min-width:min-content}
 .heat-grid i{display:block;aspect-ratio:1;border-radius:3px}
-.heat-grid i:hover{outline:1.5px solid var(--fg-2)}
+.heat-grid i:hover,.heat-grid i:focus,.heat-grid i:active{box-shadow:0 0 0 1.5px var(--fg-2)}
 .heat-grid .wd,.heat-grid .mo{font-size:10px;color:var(--muted);line-height:14px;white-space:nowrap}
-.heat-grid .wd{align-self:center}
+.heat-grid .wd{contain:size;align-self:stretch;display:flex;align-items:center}
 .l0{background:var(--line-2)}.l1{background:color-mix(in srgb,var(--accent) 28%,var(--line-2))}.l2{background:color-mix(in srgb,var(--accent) 50%,var(--line-2))}.l3{background:color-mix(in srgb,var(--accent) 74%,var(--line-2))}.l4{background:var(--accent)}
 .heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:10.5px;color:var(--muted);margin-top:8px}
 .heat-legend i{display:inline-block;width:11px;height:11px;border-radius:2px}
