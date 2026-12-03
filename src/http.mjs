@@ -1,7 +1,7 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
-import { queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
-import { esc, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, settingsHref } from "./render.mjs";
+import { queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
+import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, settingsHref } from "./render.mjs";
 import { translator } from "./i18n.mjs";
 import { redact, VERSION } from "./config.mjs";
 
@@ -58,11 +58,13 @@ export function handle(engine, req, port, now = Date.now()) {
     const view = queryView(db, base);
     const meta = queryMeta(db);
     let extra = null;
-    if (q.view === "requests") extra = queryRequests(db, { ...base, fail: q.fail, search: q.search }, { limit: PAGE_SIZE.requests, offset: q.page * PAGE_SIZE.requests });
+    if (q.view === "requests") extra = queryRequests(db, { ...base, search: q.search }, { limit: PAGE_SIZE.requests, offset: q.page * PAGE_SIZE.requests });
     else if (q.view === "sessions") extra = querySessions(db, base, { sort: q.sort, limit: PAGE_SIZE.sessions, offset: q.page * PAGE_SIZE.sessions });
     const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
     const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
-    return html(renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra }));
+    // The daily heatmap always covers the last 53 weeks, whatever the range.
+    const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
+    return html(renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours }));
   } catch (e) {
     return html(renderError(translator(lang)("pageFailed", { e: redact(e && e.message) }), lang), 500);
   }

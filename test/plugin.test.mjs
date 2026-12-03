@@ -8,7 +8,7 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeat, foldHours, pageLang } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle } from "../src/http.mjs";
@@ -247,7 +247,7 @@ describe("page", () => {
 
   test("parseQuery rejects junk", () => {
     const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink"));
-    expect(q).toEqual({ view: "overview", range: "30d", from: "", to: "", computer: "", model: "", agent: "", fail: false, search: "", page: 0, sort: "tokens", theme: "", tk: "", back: "", lang: "" });
+    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", hm: "tokens", theme: "", tk: "", back: "", lang: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
@@ -275,7 +275,8 @@ describe("page", () => {
     expect(zhPage).toContain("每小时费用");
     expect(await get(e1, "?range=custom&from=2026-01-01&to=2026-01-31").text()).toContain("2026-01-01 → 2026-01-31");
     // Tabs: overview has the heatmap; requests and sessions render their tables, with no script.
-    expect(zhPage).toContain('class="heat"');
+    expect(zhPage).toContain('class="heat-grid"');
+    expect(zhPage).toContain("用量热力图");
     expect(zhPage).toContain("请求");
     const req = await get(e1, "?v=requests&range=all&lang=zh").text();
     expect(req).toContain("平均耗时");
@@ -372,12 +373,12 @@ describe("config and safety", () => {
 });
 
 describe("heatmap", () => {
-  test("folds 15-minute buckets into weekday x hour in the zone", () => {
-    // 2026-12-02 is a Wednesday; 15:00Z is 10:00 in New York.
-    const b = Date.parse("2026-12-02T15:00:00Z") / 900000;
-    const g = foldHeat([{ b, calls: 2, cost: 1 }, { b: b + 1, calls: 3, cost: 0.5 }], "America/New_York");
-    expect(g[2][10]).toEqual({ calls: 5, cost: 1.5 });
-    expect(g.flat().reduce((a, c) => a + c.calls, 0)).toBe(5);
+  test("folds UTC hours into local days", () => {
+    // 2026-12-02T03:00Z is still Dec 1 in New York; 15:00Z is Dec 2.
+    const h = (iso) => Date.parse(iso) / 3600000;
+    const d = foldHeatDays([{ h: h("2026-12-02T03:00:00Z"), calls: 2, cost: 1, tokens: 10 }, { h: h("2026-12-02T15:00:00Z"), calls: 3, cost: 0.5, tokens: 5 }], "America/New_York");
+    expect(d.get("2026-12-01")).toEqual({ calls: 2, cost: 1, tokens: 10 });
+    expect(d.get("2026-12-02")).toEqual({ calls: 3, cost: 0.5, tokens: 5 });
   });
 });
 
@@ -397,7 +398,7 @@ describe("ranges and language", () => {
     const q = parseQuery(new URLSearchParams("range=custom&from=2026-11-30&to=2026-11-01"));
     expect([q.range, q.from, q.to]).toEqual(["custom", "2026-11-01", "2026-11-30"]);
     expect(rangeBounds(q, NY)).toEqual({ since: Date.parse("2026-11-01T04:00:00Z"), until: Date.parse("2026-12-01T05:00:00Z") });
-    expect(parseQuery(new URLSearchParams("range=custom&from=2026-02-30")).range).toBe("30d");
+    expect(parseQuery(new URLSearchParams("range=custom&from=2026-02-30")).range).toBe("today");
     expect(parseQuery(new URLSearchParams("range=7d&from=2026-01-01")).from).toBe("");
   });
 

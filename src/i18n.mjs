@@ -122,6 +122,7 @@ const zhTW = {
 };
 
 Object.assign(en, {
+  heatTitle: "Usage heatmap", heatSub: "Daily usage over the last {n} weeks", heatDayTip: "{t} tokens · {n} calls · {c}", "hm.tokens": "Token", "hm.calls": "Requests", "hm.cost": "Cost",
   "tab.overview": "Overview", "tab.requests": "Requests", "tab.sessions": "Sessions",
   allAgents: "All agents", allModels: "All models", agent: "Agent", statusAll: "All", statusFail: "Failed",
   searchPh: "Search model, provider, agent, session", go: "Search",
@@ -138,6 +139,7 @@ Object.assign(en, {
   noRequests: "No calls match.",
 });
 Object.assign(zh, {
+  heatTitle: "用量热力图", heatSub: "最近 {n} 周的每日用量", heatDayTip: "{t} token · {n} 个请求 · {c}", "hm.tokens": "Token", "hm.calls": "请求", "hm.cost": "费用",
   "tab.overview": "概览", "tab.requests": "请求", "tab.sessions": "会话",
   allAgents: "全部 Agent", allModels: "全部模型", agent: "Agent", statusAll: "全部", statusFail: "失败",
   searchPh: "搜索模型、供应商、Agent、会话", go: "搜索",
@@ -154,6 +156,7 @@ Object.assign(zh, {
   noRequests: "没有符合条件的调用。",
 });
 Object.assign(zhTW, {
+  heatTitle: "用量熱力圖", heatSub: "最近 {n} 週的每日用量", heatDayTip: "{t} token · {n} 個請求 · {c}", "hm.tokens": "Token", "hm.calls": "請求", "hm.cost": "費用",
   "tab.overview": "概覽", "tab.requests": "請求", "tab.sessions": "工作階段",
   allAgents: "全部 Agent", allModels: "全部模型", agent: "Agent", statusAll: "全部", statusFail: "失敗",
   searchPh: "搜尋模型、供應商、Agent、工作階段", go: "搜尋",
