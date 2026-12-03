@@ -660,20 +660,26 @@ export function renderError(message, lang = "en") {
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${esc(t("title"))}</title><style>body{font:13px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:16px 18px;margin:0}</style></head><body><h1 style="font-size:18px">${esc(t("title"))}</h1><p>${esc(message)}</p></body></html>`;
 }
 
+/** Options a person sets, in the order the help page lists them. */
+const SETTABLE = ["role", "repo", "deviceName", "timeZone", "language"];
+
 /** The Settings button's page where the launcher can't be linked to (see backUnreachable). */
-export function renderSettingsHelp(q, lang = "en") {
+export function renderSettingsHelp(q, lang = "en", options = {}) {
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
   const back = `./?${esc(keepQuery(q))}`;
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${T("title")}</title>
 <style>:root{color-scheme:light dark}body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:16px 20px;margin:0;max-width:640px}
 h1{font-size:18px;margin:0 0 8px}ol{padding-left:20px}li{margin:4px 0}.muted{opacity:.7}
+pre{padding:8px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6%,transparent);overflow:auto}td{padding:3px 12px 3px 0;vertical-align:top}
 .btn{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6%,transparent);color:inherit;font-size:12.5px;text-decoration:none}
 .btn:hover{background:color-mix(in srgb,CanvasText 12%,transparent)}</style></head><body>
 <h1>⚙ ${T("settings")}</h1>
 <p>${T("setWhy")}</p>
-<ol><li>${T("setStep1")}</li><li>${T("setStep2")}</li></ol>
-<p class="muted">${T("setAlt")}</p>
+<ol><li>${T("setStep1")}</li><li>${T("setStep2")}</li><li>${T("setStep3")}</li></ol>
+<p>${T("setNow")}</p>
+<pre>${esc(JSON.stringify(SETTABLE.reduce((o, k) => ((o[k] = options[k] ?? ""), o), {}), null, 2))}</pre>
+<table>${SETTABLE.map((k) => `<tr><td><code>${k}</code></td><td>${T("opt." + k)}</td></tr>`).join("")}</table>
 <p><a class="btn" href="${back}">← ${T("setBack")}</a></p>
 </body></html>`;
 }

@@ -68,7 +68,7 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
 
   if (p.endsWith("/settings")) {
     const q = parseQuery(url.searchParams);
-    return html(renderSettingsHelp(q, pageLang(q, engine.options)));
+    return html(renderSettingsHelp(q, pageLang(q, engine.options), engine.options));
   }
 
   if (url.searchParams.get("sync") === "1") {

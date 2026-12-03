@@ -307,6 +307,9 @@ describe("page", () => {
     expect(repWin).toMatch(/href="settings\?[^"]*back=/);
     const help = await get(e2, "settings" + wq).text();
     expect(help).toContain("Windows 版 magpie");
+    expect(help).toContain("扩展 → 插件");
+    expect(help).toContain("&quot;role&quot;: &quot;reporter&quot;");
+    expect(help).not.toMatch(/githubToken|dataDir/);
     expect(help).toMatch(/href="\.\/\?[^"]*back=/);
     expect(help).not.toMatch(/<script/i);
     expect(rep).toContain("credentials.json");
