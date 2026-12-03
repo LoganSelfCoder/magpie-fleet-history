@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.4] - 2026-12-03
+
+- Settings on Windows, take two. magpie for Windows doesn't save options from the plugin's own screen, and ↻ in its window reloads the model list, not the page, so 0.4.3's way in didn't work. The ⚙ Settings page now says to edit the options in magpie (Extensions → Plugins → Installed → Fleet Usage History → Options), shows this machine's options as JSON and what each one does. The launcher's 2-second ⚙ Settings button is gone.
+- Saving on the setup screen gives up after 10 seconds with that same advice, instead of waiting forever.
+- No action needed.
+
 ## [0.4.3] - 2026-12-03
 
 - Settings works in magpie on Windows. The dashboard's ⚙ Settings button used to show a "refused to connect" page there, because the window's launcher (on `wails.localhost`) can't be opened from the dashboard. Now the button opens a short page that explains the way in, and the launcher shows a ⚙ Settings button for 2 seconds before the dashboard opens. macOS is unchanged.

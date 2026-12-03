@@ -34,7 +34,7 @@
       both: "角色：两者都是。本机上传并显示统计。", none: "至少选一项。",
       errNone: "两项至少选一项。", errRepo: "仓库格式是 owner/name，例如 my-org/usage-archive。",
       errNeedRepo: "上传需要填归档仓库。", errTz: "不认识的时区：", errSave: "保存失败：",
-      saved: "已保存，正在用新设置启动插件…", toSetup: "⚙ 设置", down: "多机长期用量服务没有响应（127.0.0.1:{port}）。请确认插件已开启，然后刷新。"
+      saved: "已保存，正在用新设置启动插件…", noAnswer: "magpie 没有响应保存。请在 magpie 左侧「扩展 → 插件 → 已安装」里选「Fleet Usage History」，在「选项」里修改。", down: "多机长期用量服务没有响应（127.0.0.1:{port}）。请确认插件已开启，然后刷新。"
     },
     "zh-TW": {
       opening: "正在開啟多機長期用量…", h1: "設定多機長期用量",
@@ -49,7 +49,7 @@
       both: "角色：兩者都是。本機上傳並顯示統計。", none: "至少選一項。",
       errNone: "兩項至少選一項。", errRepo: "儲存庫格式是 owner/name，例如 my-org/usage-archive。",
       errNeedRepo: "上傳需要填歸檔儲存庫。", errTz: "不認識的時區：", errSave: "儲存失敗：",
-      saved: "已儲存，正在用新設定啟動外掛…", toSetup: "⚙ 設定", down: "多機長期用量服務沒有回應（127.0.0.1:{port}）。請確認外掛已開啟，然後重新整理。"
+      saved: "已儲存，正在用新設定啟動外掛…", noAnswer: "magpie 沒有回應儲存。請在 magpie 左側「擴充 → 外掛 → 已安裝」裡選「Fleet Usage History」，在「選項」裡修改。", down: "多機長期用量服務沒有回應（127.0.0.1:{port}）。請確認外掛已開啟，然後重新整理。"
     },
     en: {
       reporter: "Role: reporter. This machine uploads; the dashboard is on another machine.",
@@ -57,7 +57,7 @@
       both: "Role: both. This machine uploads and shows the dashboard.", none: "Pick at least one.",
       errNone: "Pick at least one of the two.", errRepo: "The repo is owner/name, e.g. my-org/usage-archive.",
       errNeedRepo: "Uploading needs the archive repo.", errTz: "Unknown time zone: ", errSave: "Could not save: ",
-      saved: "Saved. Starting the plugin with the new settings…", toSetup: "⚙ Settings",
+      saved: "Saved. Starting the plugin with the new settings…", noAnswer: "magpie did not answer the save. Change the options in magpie: Extensions → Plugins → Installed → Fleet Usage History → Options.",
       down: "The Fleet Usage History service is not answering on 127.0.0.1:{port}. Check that the plugin is on, then reload."
     }
   };
@@ -106,23 +106,10 @@
     } catch (e) {}
     $("setup").hidden = true;
     $("status").hidden = false;
-    var go = function () {
-      $("hold").hidden = true;
-      setTimeout(function () {
-        $("status").textContent = tr("down").replace("{port}", port);
-      }, 6000);
-      location.replace(target);
-    };
-    // magpie's Windows window serves this launcher from http://wails.localhost, which the
-    // dashboard (on 127.0.0.1) cannot link back to; so the way into Settings is here, for
-    // a moment, before the dashboard opens.
-    if (location.hostname === "wails.localhost" && mg && mg.options && mg.options.set) {
-      $("hold").hidden = false;
-      var timer = setTimeout(go, 2000);
-      $("toSetup").onclick = function () { clearTimeout(timer); $("hold").hidden = true; showSetup(); };
-      return;
-    }
-    go();
+    setTimeout(function () {
+      $("status").textContent = tr("down").replace("{port}", port);
+    }, 6000);
+    location.replace(target);
   }
 
   function roleOf(up, view) { return up && view ? "both" : up ? "reporter" : view ? "aggregator" : ""; }
@@ -159,11 +146,14 @@
       next.role = newRole; next.repo = repo; next.deviceName = name; next.timeZone = tzv; next.setupDone = true; next.language = $("language").value;
       $("save").disabled = true;
       try {
-        var saved = await mg.options.set(next);
+        // magpie for Windows (0.1.4916) never answers options.set from this page; don't wait forever.
+        var saved = await Promise.race([mg.options.set(next), new Promise(function (_, no) {
+          setTimeout(function () { no(new Error("timeout")); }, 10000);
+        })]);
         if (saved && typeof saved === "object") opts = saved; else opts = next;
       } catch (e) {
         $("save").disabled = false;
-        err.textContent = tr("errSave") + ((e && e.message) || e);
+        err.textContent = e && e.message === "timeout" ? tr("noAnswer") : tr("errSave") + ((e && e.message) || e);
         return;
       }
       // magpie restarts the plugin with the new options; give its service a moment.
