@@ -154,3 +154,35 @@ export function startHttp(engine, port) {
     error: () => html(renderError("Internal error"), 500),
   });
 }
+
+/**
+ * Serve the page, retrying while the port is taken. When magpie reloads the plugin, the old
+ * plugin host can still hold the port for a moment; giving up then left the page down until
+ * the next restart while syncing carried on.
+ */
+export function serveWithRetry(engine, port, { every = 5000, log = () => {} } = {}) {
+  let server = null;
+  let timer = null;
+  let failures = 0;
+  const attempt = () => {
+    timer = null;
+    try {
+      server = startHttp(engine, port);
+      if (failures) log(`page on port ${port} after ${failures} retries`);
+    } catch (e) {
+      if (!failures) log(`port ${port} busy (${e?.code || e?.message || e}); retrying every ${every / 1000}s`);
+      failures++;
+      timer = setTimeout(attempt, every);
+    }
+  };
+  attempt();
+  return {
+    get server() { return server; },
+    stop() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      try { server?.stop(true); } catch {}
+      server = null;
+    },
+  };
+}

@@ -111,5 +111,6 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
       };
     },
     store: () => (isAggregator(options) ? getStore() : null),
+    log,
   };
 }

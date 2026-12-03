@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.2] - 2026-12-03
+
+- The page comes back by itself when the port is still held by the old plugin host during an upgrade; before, the page stayed down until magpie restarted while syncing carried on. The log notes the retry.
+- No action needed.
+
 ## [0.4.1] - 2026-12-03
 
 - Published on npm, so magpie installs a fixed version and `magpie plugin update` moves to the newest release.
