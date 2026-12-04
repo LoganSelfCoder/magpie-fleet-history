@@ -2,6 +2,10 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.6.2] - 2026-12-04
+
+- Fix: after a container restart (e.g. a plugin update on a Docker server) syncing could stop for up to 30 minutes ("skipped: locked"). The sync lock named the old plugin host's pid, and that number had come back as a thread of the new magpie, so the lock looked held. On Linux the lock now checks /proc: a pid that is another process's thread, or a process started after the lock was taken, doesn't hold it, and the lock is taken over at once.
+
 ## [0.6.1] - 2026-12-04
 
 - The upload map shows where the data really goes: each computer → the Git archive repo → this computer's archive (with when it last pulled the repo). Before, every computer was wired straight to the viewing computer.

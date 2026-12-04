@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,7 +20,7 @@ function onlyNavScript(body) {
   expect(body).toContain(`<script>${NAV_JS}</script>`);
   for (const bad of ["fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "history.", "import(", "eval(", "innerHTML=t", "src="]) expect(NAV_JS).not.toContain(bad);
 }
-import { withLock } from "../src/lock.mjs";
+import { withLock, procIdentity } from "../src/lock.mjs";
 
 const SELF = "aaaaaaaaaaaaaaaa";
 const OTHER = "bbbbbbbbbbbbbbbb";
@@ -510,6 +510,27 @@ describe("config and safety", () => {
     expect(await withLock(dir, "sync", async () => "ran")).toBe("ran");
     writeFileSync(f, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }));
     expect(await withLock(dir, "sync", async () => "ran")).toBe("ran");
+  });
+
+  test("lock whose pid came back as another process's thread, or a reused pid, is taken over (Linux /proc)", async () => {
+    const f = `${dir}/sync.lock`, proc = `${dir}/proc`, pid = process.ppid; // a live pid, so kill(0) says "alive"
+    const fake = (tgid, start) => {
+      mkdirSync(`${proc}/${pid}`, { recursive: true });
+      writeFileSync(`${proc}/${pid}/status`, `Name:\tmagpie\nTgid:\t${tgid}\nPid:\t${pid}\n`);
+      writeFileSync(`${proc}/${pid}/stat`, `${pid} (a b) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 ${start} 0 0`);
+    };
+    const lock = (extra = {}) => writeFileSync(f, JSON.stringify({ pid, at: new Date().toISOString(), ...extra }));
+    fake(1, "777"); // pid is a thread of process 1 (the restarted container's magpie)
+    expect(procIdentity(pid, proc)).toEqual({ tgid: 1, start: "777" });
+    lock();
+    expect(await withLock(dir, "sync", async () => "ran", { procRoot: proc })).toBe("ran");
+    fake(pid, "999"); // a real process, but started after the lock was taken
+    lock({ start: "777" });
+    expect(await withLock(dir, "sync", async () => "ran", { procRoot: proc })).toBe("ran");
+    lock({ start: "999" }); // the very owner, still running
+    expect((await withLock(dir, "sync", async () => "ran", { procRoot: proc })).skipped).toBe(true);
+    rmSync(f, { force: true });
+    expect(procIdentity(pid, `${dir}/no-proc`)).toBe(null); // macOS/Windows: unchanged kill(0) check
   });
 
   test("blob sha matches git", () => {
