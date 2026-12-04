@@ -14,7 +14,10 @@ export const RANGES = [
 const HOURLY = new Set(["today", "24h"]);
 export const VIEWS = ["overview", "requests", "sessions"];
 const SORTS = ["tokens", "cost", "calls", "recent"];
-export const PAGE_SIZE = { requests: 100, sessions: 50 };
+export const PAGE_SIZES = [20, 50, 100];
+export const PAGE_SIZE = { requests: 20, sessions: 20 };
+// Short lists (machines, agents, models, providers, speed) show this many; the rest unfold in place.
+export const FOLD_AT = 8;
 const HEAT_METRICS = ["tokens", "calls", "cost"];
 const HEAT_CLS = { tokens: "ht", calls: "hn", cost: "hc" };
 const HEAT_BG = [null, "color-mix(in srgb,var(--accent) 28%,var(--line-2))", "color-mix(in srgb,var(--accent) 50%,var(--line-2))", "color-mix(in srgb,var(--accent) 74%,var(--line-2))", "var(--accent)"];
@@ -53,7 +56,8 @@ export function parseQuery(params) {
   const search = (params.get("s") || "").trim().slice(0, 100);
   const page = Math.min(10000, Math.max(0, Math.floor(Number(params.get("p")) || 0)));
   const sort = SORTS.includes(params.get("ss")) ? params.get("ss") : "tokens";
-  return { view, range, from, to, computer, model, agent, search, page, sort, hm, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
+  const size = PAGE_SIZES.includes(Number(params.get("n"))) ? Number(params.get("n")) : 0;
+  return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
 /**
@@ -103,6 +107,21 @@ export const settingsHref = (q) => (!q.back ? "" : backUnreachable(q.back) ? `se
 // magpie window theme tokens, handed over by page/boot.js as "?tk=bg:1a1a1e,fg:ededf1,…".
 // Only known keys and hex colours pass, so nothing but a colour reaches the CSS.
 export const TOKEN_KEYS = ["bg", "fg", "fg-2", "line", "card", "muted", "accent", "accent-soft", "accent-fg", "green", "amber", "red"];
+/**
+ * The first thing in <head>: the page's color scheme and background, so the blank moment
+ * between pages is the page's own color. WebKit (magpie for Mac) paints that moment white
+ * in the sandboxed frame until the big <style> below has arrived and applied.
+ */
+export function earlyPaint(theme, tokens) {
+  const scheme = theme === "dark" ? "dark" : theme === "light" ? "light" : "light dark";
+  const bg = tokens.bg
+    ? `html{background:${tokens.bg}}`
+    : theme === "dark" ? "html{background:#1a1a1e}"
+    : theme === "light" ? "html{background:#ffffff}"
+    : "html{background:#ffffff}@media (prefers-color-scheme:dark){html{background:#1a1a1e}}";
+  return `<meta name="color-scheme" content="${scheme}"><style>${bg}</style>`;
+}
+
 export function parseTokens(raw) {
   const out = {};
   for (const part of String(raw || "").slice(0, 600).split(",")) {
@@ -167,6 +186,7 @@ function href(q, patch = {}) {
   if (m.search) p.set("s", m.search);
   if (m.page) p.set("p", String(m.page));
   if (m.sort && m.sort !== "tokens") p.set("ss", m.sort);
+  if (m.size) p.set("n", String(m.size));
   if (m.theme) p.set("theme", m.theme);
   if (m.tk) p.set("tk", m.tk);
   if (m.back) p.set("back", m.back);
@@ -324,6 +344,17 @@ function fmtMs(ms) {
 
 /** Cards on a phone, a table elsewhere: the table scrolls sideways when it does not fit. */
 const tw = (inner) => `<div class="card tw">${inner}</div>`;
+/**
+ * A table whose rows past FOLD_AT sit in a hidden <tbody class="more">, unfolded in place by a
+ * checkbox + CSS (no reload, no script). rows: array of <tr> strings.
+ */
+export function foldTable(id, head, rows, empty, T, cls = "card") {
+  const shown = rows.slice(0, FOLD_AT).join("") || empty;
+  const rest = rows.slice(FOLD_AT);
+  if (!rest.length) return `<div class="${cls}"><table>${head}<tbody>${shown}</tbody></table></div>`;
+  return `<div class="fold"><input type="checkbox" class="mor" id="more-${id}"><div class="${cls}"><table>${head}<tbody>${shown}</tbody><tbody class="more">${rest.join("")}</tbody></table></div>
+<label class="morel" for="more-${id}"><span class="all">${T("showAll", { n: rows.length })} ▾</span><span class="less">${T("showLess")} ▴</span></label></div>`;
+}
 
 /** Per-machine health from the store's metadata. */
 export function machineHealth(meta, { staleHours, now, selfId }) {
@@ -468,7 +499,23 @@ ${[1, 2, 3, 4].map((l) => `${HEAT_METRICS.map((m) => `#hm-${m}:checked~.heat-scr
 .sub{font-size:11.5px;color:var(--muted);margin-top:1px}
 .mono{font:11.5px var(--code)}
 .pager{display:flex;justify-content:space-between;align-items:center;margin:-4px 2px 12px;font-size:12px;color:var(--muted)}
-.pager span.btn{opacity:.4}
+.pager span.btn.off{opacity:.4}
+.pager{flex-wrap:wrap;gap:8px}
+.pnav,.pinfo{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.pinfo{gap:10px}
+.pager .num{min-width:22px;padding:3px 6px;border-radius:6px;text-align:center;color:var(--muted)}
+.pager a.num:hover{color:var(--fg);background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.pager .num.on{background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--fg)}
+.pager .gap{padding:0 2px}
+.pager details.menu .pop{top:auto;bottom:calc(100% + 4px);min-width:120px}
+.mor{position:absolute;opacity:0;pointer-events:none}
+.fold tbody.more,.mor:checked~.morel .all,.morel .less{display:none}
+.mor:checked~.card tbody.more{display:table-row-group}
+.mor:checked~.morel .less{display:inline}
+.morel{display:block;margin:-4px 2px 12px;font-size:12px;color:var(--muted);cursor:pointer;user-select:none}
+.morel:hover{color:var(--fg)}
+.grid2 .morel{margin:6px 2px 0}
+.mor:focus-visible~.morel{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
 .stats.s3{grid-template-columns:repeat(3,1fr)}
 td .red{color:var(--red)}
 @media (max-width:640px){
@@ -551,7 +598,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   const maxCost = Math.max(0, ...view.byComputer.map((r) => r.cost));
   const colleagueRows = colleagues.map((r) => `<tr><td><div class="name"><span class="dot via"></span><a href="${esc(href(q, { computer: r.computer }))}">${esc(r.computer.slice(4))}</a></div></td>
 <td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxCost)}</td>
-<td class="n muted">${esc(fmtTime(r.first, tz).slice(0, 10))}</td><td class="n" title="${esc(fmtTime(r.last, tz))}">${esc(ago(r.last, now, t))}</td></tr>`).join("");
+<td class="n muted">${esc(fmtTime(r.first, tz).slice(0, 10))}</td><td class="n" title="${esc(fmtTime(r.last, tz))}">${esc(ago(r.last, now, t))}</td></tr>`);
   const colCost = colleagues.reduce((a, r) => a + r.cost, 0);
   const machineRows = own.map((r) => {
     const h = hmap.get(r.computer) || {};
@@ -564,12 +611,11 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
     return `<tr><td><div class="name"><span class="${dot}"></span><a href="${esc(href(q, { computer: r.computer }))}">${esc(label(r.computer))}</a>${tag}</div></td>
 <td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxCost)}</td>
 <td class="n muted">${esc(fmtTime(h.firstCall, tz).slice(0, 10))}</td><td class="n" title="${esc(fmtTime(h.lastCall, tz))}">${esc(ago(h.lastCall, now, t))}</td><td class="n muted" title="${esc(fmtTime(h.lastPush, tz))}">${h.lastPush ? esc(ago(h.lastPush, now, t)) : "—"}</td></tr>`;
-  }).join("");
+  });
 
   const breakdown = (rows, key) => {
     const max = Math.max(0, ...rows.map((r) => r.cost));
-    return rows.map((r) => `<tr><td>${key === "model" ? `<a href="${esc(href(q, { model: r.name }))}">${esc(r.name || t("none"))}</a>` : esc(r.name || t("none"))}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, max)}</td></tr>`).join("")
-      || `<tr><td colspan="3" class="empty">—</td></tr>`;
+    return rows.map((r) => `<tr><td>${key === "model" ? `<a href="${esc(href(q, { model: r.name }))}">${esc(r.name || t("none"))}</a>` : esc(r.name || t("none"))}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, max)}</td></tr>`);
   };
 
   const src = Object.fromEntries(meta.sources.map((s) => [s.kind, s]));
@@ -584,14 +630,24 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
 
 
   const maxAgent = Math.max(0, ...(view.byAgent || []).map((r) => r.cost));
-  const agentRows = (view.byAgent || []).map((r) => `<tr><td><a href="${esc(href(q, { agent: r.key }))}">${esc(r.name || r.key || t("none"))}</a></td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxAgent)}</td></tr>`).join("")
-    || `<tr><td colspan="4" class="empty">—</td></tr>`;
-  const pager = (total, size) => {
-    if (total <= size) return "";
-    const a = q.page * size + 1, b = Math.min(total, (q.page + 1) * size);
-    const prev = q.page > 0 ? `<a class="btn" href="${esc(href(q, { page: q.page - 1 }))}">${T("prev")}</a>` : `<span class="btn">${T("prev")}</span>`;
-    const next = b < total ? `<a class="btn" href="${esc(href(q, { page: q.page + 1 }))}">${T("next")}</a>` : `<span class="btn">${T("next")}</span>`;
-    return `<div class="pager">${prev}<span>${T("pageOf", { a: fmtInt(a), b: fmtInt(b), n: fmtInt(total) })}</span>${next}</div>`;
+  const agentRows = (view.byAgent || []).map((r) => `<tr><td><a href="${esc(href(q, { agent: r.key }))}">${esc(r.name || r.key || t("none"))}</a></td><td class="n">${fmtInt(r.calls)}</td><td class="n">${fmtTok(r.tokens)}</td><td class="n">${fmtCost(r.cost)}${shareBar(r.cost, maxAgent)}</td></tr>`);
+  const pager = (total, dflt) => {
+    const size = q.size || dflt;
+    if (total <= PAGE_SIZES[0]) return "";
+    const last = Math.max(0, Math.ceil(total / size) - 1), cur = Math.min(q.page, last);
+    const a = cur * size + 1, b = Math.min(total, (cur + 1) * size);
+    const go = (p) => esc(href(q, { page: p }));
+    const prev = cur > 0 ? `<a class="btn" href="${go(cur - 1)}">${T("prev")}</a>` : `<span class="btn off">${T("prev")}</span>`;
+    const next = cur < last ? `<a class="btn" href="${go(cur + 1)}">${T("next")}</a>` : `<span class="btn off">${T("next")}</span>`;
+    // 1 … cur-1 cur cur+1 … last
+    const keep = [...new Set([0, cur - 1, cur, cur + 1, last])].filter((p) => p >= 0 && p <= last).sort((x, y) => x - y);
+    let nums = "";
+    keep.forEach((p, i) => {
+      if (i && p - keep[i - 1] > 1) nums += `<span class="gap">…</span>`;
+      nums += p === cur ? `<span class="num on">${fmtInt(p + 1)}</span>` : `<a class="num" href="${go(p)}">${fmtInt(p + 1)}</a>`;
+    });
+    const sizeMenu = `<details name="mfh-menu" class="menu"><summary class="btn">${T("perPage", { n: size })} ▾</summary><div class="pop">${PAGE_SIZES.map((n) => `<a class="${n === size ? "on" : ""}" href="${esc(href(q, { size: n === dflt ? 0 : n }))}"><span>${T("perPage", { n })}</span></a>`).join("")}</div></details>`;
+    return `<div class="pager"><div class="pnav">${prev}${last ? nums : ""}${next}</div><div class="pinfo"><span>${T("pageOf", { a: fmtInt(a), b: fmtInt(b), n: fmtInt(total) })}</span>${sizeMenu}</div></div>`;
   };
   const heat = hours ? dayHeatmap(foldHeatDays(hours, tz), { q, t, T, lang, tz, now }) : "";
   let body;
@@ -608,7 +664,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
 <td class="n">${statusTag(r)}</td></tr>`).join("");
     const keepS = new URLSearchParams(href(q, { search: "" }).slice(1));
     const hiddenS = [...keepS].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
-    const speedRows = (extra.speed || []).map((r) => `<tr><td>${esc(r.model)}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${r.tps ? T("tps", { n: Math.round(r.tps) }) : "—"}</td><td class="n">${fmtMs(r.ttft)}</td></tr>`).join("");
+    const speedRows = (extra.speed || []).map((r) => `<tr><td>${esc(r.model)}</td><td class="n">${fmtInt(r.calls)}</td><td class="n">${r.tps ? T("tps", { n: Math.round(r.tps) }) : "—"}</td><td class="n">${fmtMs(r.ttft)}</td></tr>`);
     body = `<div class="card stats">
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("requests")}</div><div class="s">${T("reqSub", { f: fmtInt(tot.failed), c: fmtInt(tot.canceled) })}</div></div>
 <div><b>${fmtMs(tot.avgMs)}</b><div class="k">${T("avgLatency")}</div><div class="s">${T("ttftAvg", { t: fmtMs(tot.avgTtft) })}</div></div>
@@ -619,7 +675,7 @@ ${heat ? `<div class="card pad">${heat}</div>` : ""}
 <div class="filters"><form class="search" method="get" action="">${hiddenS}<input type="search" name="s" value="${esc(q.search)}" placeholder="${T("searchPh")}"><button type="submit">${T("go")}</button></form></div>
 ${tw(`<table class="rows"><thead><tr><th>${T("thTime")}</th><th>${T("thAgent")}</th><th>${T("thModel")}</th><th class="n">${T("thTok")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thLatency")}</th><th class="n">${T("thStatus")}</th></tr></thead><tbody>${rows || `<tr><td colspan="7" class="empty">${T("noRequests")}</td></tr>`}</tbody></table>`)}
 ${pager(extra.total, PAGE_SIZE.requests)}
-${speedRows ? `<div class="sec"><h2>${T("speedH")}</h2></div>${tw(`<table><thead><tr><th>${T("thModel")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thSpeed")}</th><th class="n">${T("thTtft")}</th></tr></thead><tbody>${speedRows}</tbody></table>`)}` : ""}`;
+${speedRows.length ? `<div class="sec"><h2>${T("speedH")}</h2></div>${foldTable("speed", `<thead><tr><th>${T("thModel")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thSpeed")}</th><th class="n">${T("thTtft")}</th></tr></thead>`, speedRows, "", T, "card tw")}` : ""}`;
   } else if (q.view === "sessions" && extra) {
     const rows = extra.rows.map((r) => `<tr><td class="w"><a class="mono" href="${esc(href(q, { view: "requests", search: r.session }))}" title="${esc(r.session)}">${esc(r.session.slice(0, 14))}</a><div class="sub">${esc(r.agentName || r.agent || "—")} · ${esc(label(r.computer))}</div></td>
 <td class="w">${esc(r.model || "—")}${r.models > 1 ? ` <span class="tag">+${r.models - 1}</span>` : ""}</td>
@@ -648,17 +704,17 @@ ${pager(extra.total, PAGE_SIZE.sessions)}
 <div class="card pad">${chart(slots, t, t(hourly ? "perHour" : "perDay"))}</div>
 <div class="card pad">${heat}</div>
 <div class="sec"><h2>${T("machines")}</h2><span><span class="dot ok" style="display:inline-block"></span> ${T("reporting")}&nbsp;&nbsp;<span class="dot" style="display:inline-block"></span> ${T("syncOnly")}</span></div>
-<div class="card tw"><table><thead><tr><th>${T("thMachine")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead><tbody>${machineRows || `<tr><td colspan="7" class="empty">${T("noData")}</td></tr>`}</tbody></table></div>
+${foldTable("machines", `<thead><tr><th>${T("thMachine")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th><th class="n">${T("thReport")}</th></tr></thead>`, machineRows, `<tr><td colspan="7" class="empty">${T("noData")}</td></tr>`, T, "card tw")}
 ${colleagues.length ? `<div class="sec"><h2>${T("colleaguesH")}</h2><span>${T("colleaguesSub", { c: fmtCost(colCost) })}</span></div>
-<div class="card tw"><table><thead><tr><th>${T("clientHost")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th></tr></thead><tbody>${colleagueRows}</tbody></table></div>` : ""}
+${foldTable("colleagues", `<thead><tr><th>${T("clientHost")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th><th class="n">${T("thFirst")}</th><th class="n">${T("thLast")}</th></tr></thead>`, colleagueRows, "", T, "card tw")}` : ""}
 <div class="grid2">
-<div><div class="sec"><h2>${T("byAgent")}</h2></div><div class="card"><table><thead><tr><th>${T("agent")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${agentRows}</tbody></table></div></div>
-<div><div class="sec"><h2>${T("byModel")}</h2></div><div class="card"><table><thead><tr><th>${T("model")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${breakdown(view.byModel, "model")}</tbody></table></div></div>
-<div><div class="sec"><h2>${T("byProvider")}</h2></div><div class="card"><table><thead><tr><th>${T("provider")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead><tbody>${breakdown(view.byProvider, "provider")}</tbody></table></div></div>
+<div><div class="sec"><h2>${T("byAgent")}</h2></div>${foldTable("agents", `<thead><tr><th>${T("agent")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thTokens")}</th><th class="n">${T("thCost")}</th></tr></thead>`, agentRows, `<tr><td colspan="4" class="empty">—</td></tr>`, T)}</div>
+<div><div class="sec"><h2>${T("byModel")}</h2></div>${foldTable("models", `<thead><tr><th>${T("model")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead>`, breakdown(view.byModel, "model"), `<tr><td colspan="3" class="empty">—</td></tr>`, T)}</div>
+<div><div class="sec"><h2>${T("byProvider")}</h2></div>${foldTable("providers", `<thead><tr><th>${T("provider")}</th><th class="n">${T("thCalls")}</th><th class="n">${T("thCost")}</th></tr></thead>`, breakdown(view.byProvider, "provider"), `<tr><td colspan="3" class="empty">—</td></tr>`, T)}</div>
 </div>
 `;
   }
-  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}${look.noBird ? ' data-bird="off"' : ""}${look.reduceMotion ? ' data-motion="reduce"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}${look.noBird ? ' data-bird="off"' : ""}${look.reduceMotion ? ' data-motion="reduce"' : ""}><head><meta charset="utf-8">${earlyPaint(q.theme, tokens)}<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${T("title")}</title><style>${STYLE}${NAV_CSS}${tokenCss}</style></head><body>
 ${look.noBird ? "" : BIRD_DEFS}
 <div class="top">${tabs}${rangeSeg}${rangeMenu}${custom}<span class="sp"></span>
