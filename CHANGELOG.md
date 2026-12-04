@@ -2,6 +2,10 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.5.1] - 2026-12-04
+
+- No more white flash when switching pages in magpie for Mac: the page now states its color scheme and background in its first bytes, so the moment before the new page's styles arrive shows the page's own color (WebKit painted it white).
+
 ## [0.5.0] - 2026-12-04
 
 - Switching no longer throws you back to the top. Tabs, range, machine / agent / model menus, sort, pages, search and Sync all come back at the same scroll position. While the next page loads, the content turns into skeleton cards and magpie's bird hops on them, like magpie's own loading screens; it follows magpie's settings (no loading bird / reduce motion, and the system's reduced motion). This adds one small inline script to the page, pinned by hash in the page's security policy; without it everything still works as plain links.

@@ -8,7 +8,7 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
@@ -280,6 +280,20 @@ describe("page", () => {
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
+  });
+
+  test("the page's color and scheme come first, so the moment between pages isn't white", async () => {
+    expect(earlyPaint("dark", {})).toBe('<meta name="color-scheme" content="dark"><style>html{background:#1a1a1e}</style>');
+    expect(earlyPaint("light", {})).toContain('content="light"');
+    expect(earlyPaint("", {})).toContain("@media (prefers-color-scheme:dark){html{background:#1a1a1e}}");
+    expect(earlyPaint("dark", { bg: "#101014" })).toContain("html{background:#101014}");
+    const e = createEngine({ options: { role: "aggregator", port: 18795, dataDir: dir }, configDir: dir, env: {}, fetchImpl: fetch, startDelayMs: 1e9 });
+    const page = await handle(e, new Request("http://127.0.0.1:18795/?theme=dark&tk=bg:202024", { headers: { host: "127.0.0.1:18795" } }), 18795).text();
+    const early = page.indexOf("html{background:#202024}");
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(400);
+    expect(early).toBeLessThan(page.indexOf(":root{color-scheme:light dark"));
+    e.stop();
   });
 
   test("back link to the setup screen: only an http(s) index.html passes, and it survives links and sync", async () => {

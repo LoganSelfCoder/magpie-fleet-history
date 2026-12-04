@@ -103,6 +103,21 @@ export const settingsHref = (q) => (!q.back ? "" : backUnreachable(q.back) ? `se
 // magpie window theme tokens, handed over by page/boot.js as "?tk=bg:1a1a1e,fg:ededf1,…".
 // Only known keys and hex colours pass, so nothing but a colour reaches the CSS.
 export const TOKEN_KEYS = ["bg", "fg", "fg-2", "line", "card", "muted", "accent", "accent-soft", "accent-fg", "green", "amber", "red"];
+/**
+ * The first thing in <head>: the page's color scheme and background, so the blank moment
+ * between pages is the page's own color. WebKit (magpie for Mac) paints that moment white
+ * in the sandboxed frame until the big <style> below has arrived and applied.
+ */
+export function earlyPaint(theme, tokens) {
+  const scheme = theme === "dark" ? "dark" : theme === "light" ? "light" : "light dark";
+  const bg = tokens.bg
+    ? `html{background:${tokens.bg}}`
+    : theme === "dark" ? "html{background:#1a1a1e}"
+    : theme === "light" ? "html{background:#ffffff}"
+    : "html{background:#ffffff}@media (prefers-color-scheme:dark){html{background:#1a1a1e}}";
+  return `<meta name="color-scheme" content="${scheme}"><style>${bg}</style>`;
+}
+
 export function parseTokens(raw) {
   const out = {};
   for (const part of String(raw || "").slice(0, 600).split(",")) {
@@ -658,7 +673,7 @@ ${colleagues.length ? `<div class="sec"><h2>${T("colleaguesH")}</h2><span>${T("c
 </div>
 `;
   }
-  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}${look.noBird ? ' data-bird="off"' : ""}${look.reduceMotion ? ' data-motion="reduce"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}${look.noBird ? ' data-bird="off"' : ""}${look.reduceMotion ? ' data-motion="reduce"' : ""}><head><meta charset="utf-8">${earlyPaint(q.theme, tokens)}<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${T("title")}</title><style>${STYLE}${NAV_CSS}${tokenCss}</style></head><body>
 ${look.noBird ? "" : BIRD_DEFS}
 <div class="top">${tabs}${rangeSeg}${rangeMenu}${custom}<span class="sp"></span>
