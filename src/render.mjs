@@ -357,46 +357,69 @@ export function foldTable(id, head, rows, empty, T, cls = "card") {
 }
 
 /**
- * The upload map at the top of the overview: each uploading computer's card, wired to
- * this archive, then to a summary. A wire flows (and a dot rides it) when its computer
- * uploaded within `windowMs`; the rest lie still and faint. Plain SVG + CSS + SMIL, no
- * script: the page is drawn once per load, so it updates on a reload or a Sync.
+ * The upload map at the top of the overview, after magpie's routing view. Data really
+ * travels: each computer's reporter pushes its days to the Git archive repo, and this
+ * computer's aggregator pulls the repo into its own archive. So: computer cards → the
+ * Git repo → this archive. A wire whose computer uploaded within `windowMs` flows and a
+ * magpie flies it; an older one keeps its last line, still; one that never uploaded is
+ * faint. A magpie perches on the repo and idles. SVG + CSS + SMIL, no script: the page
+ * is drawn once per load, so it updates on a reload or a Sync.
  */
-export const FLOW = { cardH: 46, gap: 8, hubH: 74, wire: 72 };
-export function flowMap({ health, byComputer = [], now, t, T, label, windowMs, selfName = "" }) {
+export const FLOW = { cardH: 46, gap: 8, hubH: 78, wire: 112 };
+// magpie's flying magpie (routing plugin, MIT): facing right, origin at the beak tip.
+const FLIER = '<g class="fl-wing far"><path d="M-14.5 -3.4C-16.5 -9.5 -14.2 -15 -8.6 -18.6C-9.4 -12.6 -9.6 -7.4 -9.2 -3.2Z"/></g>'
+  + '<path class="fl-b" d="M-31.5 3.1L-18.6 -1.8L-17.4 1.2L-30.8 4.6Z"/>'
+  + '<ellipse class="fl-b" cx="-12.2" cy="-1.4" rx="7.6" ry="3.9"/><ellipse class="fl-belly" cx="-12.8" cy="0.4" rx="4.3" ry="1.6"/>'
+  + '<circle class="fl-b" cx="-4.9" cy="-3.7" r="3.1"/><path class="fl-b" d="M-2.3 -4.8L1.4 -3.3L-2.3 -2.2Z"/>'
+  + '<g class="fl-wing near"><path d="M-15.6 -3.2C-17.8 -10.2 -15.2 -16.4 -8.4 -20.4C-9.3 -13.6 -9.4 -7.8 -8.8 -2.8Z"/><path class="bar" d="M-14.6 -5.6C-15.4 -10.4 -13.8 -14.4 -10.4 -17.2"/></g>';
+// One flight along `d` (raised into an arc), then a rest: fly 55% of `dur`, gone the rest.
+function flight(d, dur, begin) {
+  const b = `begin="${begin}s" dur="${dur}s" repeatCount="indefinite"`;
+  return `<g class="fl-fly" opacity="0"><animateMotion ${b} path="${d}" keyPoints="0;1;1" keyTimes="0;.55;1" calcMode="linear"/>`
+    + `<animate attributeName="opacity" ${b} values="0;1;1;0;0" keyTimes="0;.06;.5;.56;1"/><g transform="scale(.74)">${FLIER}</g></g>`;
+}
+const PERCH = '<svg class="fl-perch" viewBox="0 0 44 44" aria-hidden="true"><g class="pb"><use href="#bird" clip-path="url(#bird-body)"/><g class="tail"><use href="#bird" clip-path="url(#bird-tail)"/></g><g class="wing"><use href="#bird" clip-path="url(#bird-wing)"/></g></g></svg>';
+const GIT = '<svg class="fl-git" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4" cy="3.5" r="1.8"/><circle cx="4" cy="12.5" r="1.8"/><circle cx="12" cy="5.5" r="1.8"/><path d="M4 5.3v5.4M12 7.3c0 3-8 1.6-8 3.4"/></svg>';
+export function flowMap({ health, byComputer = [], now, t, T, label, windowMs, selfName = "", repo = "", pulledAt = null, everyMin = 10 }) {
+  if (!repo) return "";
   const calls = new Map(byComputer.map((r) => [r.computer, r.calls]));
-  const seen = (h) => h.lastPush || (h.self ? h.lastCall : null) || null;
+  const seen = (h) => h.lastPush || null;
   const all = health.filter((h) => !h.computer.startsWith("via:") && (h.reporting || h.self))
     .map((h) => ({ h, at: seen(h) }))
     .sort((a, b) => (b.at || 0) - (a.at || 0) || (calls.get(b.h.computer) || 0) - (calls.get(a.h.computer) || 0));
   if (!all.length) return "";
-  const live = (x) => x.at && now - x.at <= windowMs;
+  const state = (at) => (!at ? "none" : now - at <= windowMs ? "live" : "kept");
   const shown = all.slice(0, FOLD_AT), rest = all.length - shown.length;
   const { cardH, gap, hubH, wire } = FLOW;
   const n = shown.length + (rest ? 1 : 0);
   const total = n * cardH + (n - 1) * gap;
   const rowH = Math.max(total, hubH), off = (rowH - total) / 2, yh = rowH / 2;
   const y = (i) => off + i * (cardH + gap) + cardH / 2;
-  const nLive = all.filter(live).length;
+  const nLive = all.filter((x) => state(x.at) === "live").length;
   const cards = shown.map((x) => {
-    const on = live(x), c = calls.get(x.h.computer) || 0;
-    return `<div class="fl-src${on ? " on" : ""}"><b><span class="dot${on ? " ok" : x.h.stale ? " stale" : ""}"></span>${esc(label(x.h.computer))}</b><small>${x.at ? esc(ago(x.at, now, t)) : T("flowNever")}${c ? ` · ${T("flowCalls", { n: fmtInt(c) })}` : ""}</small></div>`;
+    const st = state(x.at), c = calls.get(x.h.computer) || 0;
+    return `<div class="fl-src ${st}"><b><span class="dot${st === "live" ? " ok" : x.h.stale ? " stale" : ""}"></span>${esc(label(x.h.computer))}${x.h.self ? ` <i>${T("flowSelf")}</i>` : ""}</b><small>${x.at ? T("flowPushed", { t: esc(ago(x.at, now, t)) }) : T("flowNever")}${c ? ` · ${T("flowCalls", { n: fmtInt(c) })}` : ""}</small></div>`;
   }).join("") + (rest ? `<div class="fl-src more"><small>${T("flowMore", { n: rest })}</small></div>` : "");
-  let wires = "", pkts = "";
+  let wires = "", fly = "", k = 0;
   shown.forEach((x, i) => {
+    const st = state(x.at);
     const d = `M0 ${y(i)} C${wire / 2} ${y(i)} ${wire / 2} ${yh} ${wire} ${yh}`;
-    wires += `<path class="${live(x) ? "live" : "rest"}" d="${d}"/>`;
-    if (live(x)) pkts += `<circle class="pkt" r="3"><animateMotion dur="1.6s" begin="-${((i * 0.53) % 1.6).toFixed(2)}s" repeatCount="indefinite" path="${d}"/></circle>`;
+    wires += `<path class="${st}" d="${d}"/>`;
+    if (st === "live") {
+      const arc = `M4 ${y(i)} C${wire * 0.4} ${y(i) - 22} ${wire * 0.62} ${yh - 22} ${wire - 6} ${yh - 2}`;
+      fly += flight(arc, 3.2, -((k++ * 1.15) % 3.2).toFixed(2));
+    }
   });
-  const left = `<svg class="fl-wires" width="${wire}" height="${rowH}" viewBox="0 0 ${wire} ${rowH}" aria-hidden="true">${wires}${pkts}</svg>`;
+  const left = `<svg class="fl-wires" width="${wire}" height="${rowH}" viewBox="0 0 ${wire} ${rowH}" aria-hidden="true">${wires}${fly}</svg>`;
+  const outSt = !pulledAt ? "none" : nLive && now - pulledAt <= windowMs ? "live" : "kept";
   const outD = `M0 ${yh} L${wire} ${yh}`;
-  const right = `<svg class="fl-wires fl-out" width="${wire}" height="${rowH}" viewBox="0 0 ${wire} ${rowH}" aria-hidden="true"><path class="${nLive ? "live" : "rest"}" d="${outD}"/>${nLive ? `<g class="flier"><animateMotion dur="2.4s" repeatCount="indefinite" path="${outD}"/><g transform="translate(-9 -17) scale(.42)"><use href="#bird"/></g></g>` : ""}</svg>`;
-  const last = all[0].at;
-  return `<section class="flow" aria-label="${T("flowAria", { a: nLive, n: all.length })}"><div class="fl-stage" style="--fl-h:${rowH}px">
+  const right = `<svg class="fl-wires fl-out" width="${wire}" height="${rowH}" viewBox="0 0 ${wire} ${rowH}" aria-hidden="true"><path class="${outSt}" d="${outD}"/>${outSt === "live" ? flight(`M6 ${yh} C${wire * 0.35} ${yh - 24} ${wire * 0.65} ${yh - 24} ${wire - 4} ${yh - 2}`, 4.2, -1.6) : ""}</svg>`;
+  const repoName = repo.split("/").pop();
+  return `<section class="flow${nLive ? " busy" : ""}" aria-label="${T("flowAria", { a: nLive, n: all.length })}"><div class="fl-stage" style="--fl-h:${rowH}px">
 <div class="fl-srcs">${cards}</div>${left}
-<div class="fl-hub"><svg viewBox="0 0 44 44" aria-hidden="true"><use href="#bird"/></svg><b>${T("flowHub")}</b>${selfName ? `<small>${esc(selfName)}</small>` : ""}</div>${right}
-<div class="fl-sum"><b>${T("flowActive", { a: nLive, n: all.length })}</b><small>${last ? T("flowLast", { t: esc(ago(last, now, t)) }) : T("flowNever")}</small></div>
-</div><div class="fl-note">${T("flowNote", { m: Math.round(windowMs / 60000) })}</div></section>`;
+<div class="fl-hub">${PERCH}<b>${GIT}${T("flowHub")}</b><small>${esc(repoName)}</small></div>${right}
+<div class="fl-sum"><b>${T("flowLocal")}${selfName ? ` · ${esc(selfName)}` : ""}</b><small>${pulledAt ? T("flowPulled", { t: esc(ago(pulledAt, now, t)) }) : T("flowNever")}</small><small>${T("flowActive", { a: nLive, n: all.length })}</small></div>
+</div><div class="fl-note">${T("flowNote", { m: Math.round(windowMs / 60000), i: everyMin })}</div></section>`;
 }
 
 /** Per-machine health from the store's metadata. */
@@ -489,30 +512,46 @@ tbody tr:hover td{background:color-mix(in srgb,var(--fg) 3%,transparent)}
 .id{font:11px var(--code);color:var(--muted)}
 .dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--muted);opacity:.5}
 .flow{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px 10px;margin:0 0 14px}
-.fl-stage{display:grid;grid-template-columns:minmax(0,190px) 72px minmax(96px,150px) 72px minmax(0,1fr);align-items:center;min-height:var(--fl-h)}
+.fl-stage{display:grid;grid-template-columns:minmax(0,190px) 112px minmax(104px,150px) 112px minmax(0,1fr);align-items:center;min-height:var(--fl-h)}
 .fl-srcs{display:grid;gap:8px;min-width:0}
 .fl-src,.fl-hub,.fl-sum{position:relative;box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:10px;min-width:0}
 .fl-src{height:46px;padding:5px 10px;display:flex;flex-direction:column;justify-content:center}
 .fl-src b,.fl-sum b,.fl-hub b{font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px}
+.fl-src b i{font-style:normal;font-weight:400;font-size:11px;color:var(--muted)}
 .fl-src small,.fl-hub small,.fl-sum small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fl-src:not(.on){opacity:.7}
+.fl-src.none{opacity:.6}
 .fl-src.more{border-style:dashed;align-items:center}
-.fl-hub{height:74px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:var(--fg);box-shadow:0 0 0 4px var(--line-2);text-align:center;padding:4px 8px}
-.fl-hub svg{width:24px;height:24px;color:var(--fg);fill:currentColor;margin-bottom:2px}
+.fl-hub{height:78px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-color:var(--fg);box-shadow:0 0 0 4px var(--line-2);text-align:center;padding:10px 8px 4px}
 .fl-hub b{justify-content:center;max-width:100%}
-.fl-sum{padding:10px 12px;display:flex;flex-direction:column;gap:2px;justify-self:start;min-width:160px;max-width:100%}
+.fl-git{width:13px;height:13px;flex:none;fill:currentColor;stroke:currentColor;stroke-width:1.4}
+.fl-git path{fill:none}
+.fl-sum{padding:10px 12px;display:flex;flex-direction:column;gap:2px;justify-self:start;min-width:170px;max-width:100%}
 .fl-wires{display:block;overflow:visible}
-.fl-wires path{fill:none;stroke:var(--line);stroke-width:1.5}
+.fl-wires path{fill:none;stroke-width:1.5}
 .fl-wires path.live{stroke:var(--amber);stroke-dasharray:3 5;animation:fl-flow .7s linear infinite}
-.fl-wires path.rest{stroke-dasharray:2 6;opacity:.6}
-.fl-wires .pkt{fill:var(--amber);filter:drop-shadow(0 0 3px var(--amber))}
-.fl-wires .flier{color:var(--fg);fill:currentColor}
+.fl-wires path.kept{stroke:var(--amber);stroke-dasharray:3 5;opacity:.45}
+.fl-wires path.none{stroke:var(--line);stroke-dasharray:2 6;opacity:.6}
 @keyframes fl-flow{to{stroke-dashoffset:-8}}
+.fl-fly{color:var(--fg)}
+.fl-fly .fl-b,.fl-fly .fl-wing path:first-child{fill:currentColor}
+.fl-fly .fl-wing.far{opacity:.45}
+.fl-fly .fl-belly{fill:var(--card)}
+.fl-fly .fl-wing .bar{fill:none;stroke:var(--card);stroke-width:1.3;stroke-linecap:round}
+.fl-fly .fl-wing{transform-box:fill-box;transform-origin:50% 100%;animation:fl-flap .42s cubic-bezier(.45,0,.3,1) infinite}
+.fl-fly .fl-wing.far{animation-delay:-.03s}
+@keyframes fl-flap{0%,100%{transform:scaleY(1)}55%{transform:scaleY(-.62) skewX(-8deg)}}
+.fl-perch{position:absolute;top:-19px;left:50%;width:24px;height:24px;margin-left:-12px;color:var(--fg);fill:currentColor;overflow:visible}
+.fl-perch .tail{transform-box:view-box;transform-origin:14px 22px;animation:fl-tail 5s ease-in-out infinite}
+.fl-perch .wing{transform-box:view-box;transform-origin:30px 19.8px;animation:fl-ruffle 7s ease-in-out infinite}
+.fl-perch .pb{transform-box:view-box;transform-origin:22px 40px;animation:fl-idle 5s ease-in-out infinite}
+@keyframes fl-tail{0%,12%,22%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}18%{transform:rotate(-4deg)}}
+@keyframes fl-ruffle{0%,70%,80%,100%{transform:rotate(0)}74%{transform:rotate(-16deg)}77%{transform:rotate(-6deg)}}
+@keyframes fl-idle{0%,40%,100%{transform:none}45%{transform:rotate(9deg) translateY(1px)}50%{transform:rotate(0)}55%{transform:rotate(9deg) translateY(1px)}60%{transform:none}84%{transform:scale(1.06,.9)}88%{transform:translateY(-4px)}92%{transform:none}}
 .fl-note{margin-top:8px;font-size:11px;color:var(--muted)}
-[data-bird=off] :is(.fl-wires .flier,.fl-hub svg){display:none}
-[data-motion=reduce] .fl-wires path.live{animation:none}[data-motion=reduce] .fl-wires :is(.pkt,.flier){display:none}
-@media (prefers-reduced-motion:reduce){.fl-wires path.live{animation:none}.fl-wires :is(.pkt,.flier){display:none}}
-@media (max-width:640px){.fl-stage{grid-template-columns:minmax(0,1fr) 56px minmax(88px,120px)}.fl-out,.fl-sum{display:none}}
+[data-bird=off] :is(.fl-fly,.fl-perch){display:none}
+[data-motion=reduce] .fl-wires path.live{animation:none}[data-motion=reduce] .fl-fly{display:none}[data-motion=reduce] .fl-perch *{animation:none}
+@media (prefers-reduced-motion:reduce){.fl-wires path.live{animation:none}.fl-fly{display:none}.fl-perch *{animation:none}}
+@media (max-width:640px){.fl-stage{grid-template-columns:minmax(0,1fr) 72px minmax(96px,124px)}.fl-out,.fl-sum{display:none}}
 .dot.ok{background:var(--green);opacity:1}.dot.stale{background:var(--amber);opacity:1}.dot.via{background:transparent;box-shadow:inset 0 0 0 1.5px var(--muted)}
 .tag{font-size:10.5px;padding:0 6px;border-radius:4px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--muted)}
 .tag.warn{background:color-mix(in srgb,var(--amber) 18%,transparent);color:var(--amber)}
@@ -763,7 +802,7 @@ ${tw(`<table class="rows"><thead><tr><th>${T("thSession")}</th><th>${T("thModel"
 ${pager(extra.total, PAGE_SIZE.sessions)}
 <div class="foot">${T("sessionsNote")}</div>`;
   } else {
-    const flow = flowMap({ health, byComputer: view.byComputer, now, t, T, label, windowMs: ((options.intervalMinutes || 10) + 5) * 60000, selfName: (health.find((h) => h.self) || {}).name || "" });
+    const flow = flowMap({ health, byComputer: view.byComputer, now, t, T, label, windowMs: ((options.intervalMinutes || 10) + 5) * 60000, selfName: (health.find((h) => h.self) || {}).name || "", repo: options.repo || "", pulledAt: status.lastRunAt || null, everyMin: options.intervalMinutes || 10 });
     body = `${flow}<div class="card stats">
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
 <div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
