@@ -56,6 +56,7 @@
       saved: "已儲存，正在用新設定啟動外掛…", noAnswer: "magpie 沒有回應儲存。請在 magpie 左側「擴充 → 外掛 → 已安裝」裡選「Fleet Usage History」，在「選項」裡修改。", down: "多機長期用量服務沒有回應（127.0.0.1:{port}）。請確認外掛已開啟，然後重新整理。"
     },
     en: {
+      opening: "Opening Fleet Usage History…",
       homeInfo: "Repo {repo} · machine name {name}", nameAuto: "(magpie's computer name)",
       reporter: "Role: reporter. This machine uploads; the dashboard is on another machine.",
       aggregator: "Role: aggregator. This machine shows the dashboard and uploads nothing.",
@@ -79,6 +80,13 @@
   }
   function tr(k) { return (STR[lang] && STR[lang][k]) || STR.en[k] || k; }
   applyLang();
+  $("status").setAttribute("aria-label", tr("opening"));
+  // The status area shows magpie's bird hopping over skeleton bars while waiting;
+  // a message replaces the bird when something needs reading (bird stays if busy).
+  function say(text, busy) {
+    $("msg").textContent = text;
+    $("status").classList.toggle("quiet", !busy);
+  }
 
   function launch() {
     var theme = ready && typeof ready.dark === "boolean" ? (ready.dark ? "dark" : "light") : "";
@@ -113,7 +121,7 @@
     $("home").hidden = true;
     $("status").hidden = false;
     setTimeout(function () {
-      $("status").textContent = tr("down").replace("{port}", port);
+      say(tr("down").replace("{port}", port), false);
     }, 6000);
     location.replace(target);
   }
@@ -166,7 +174,7 @@
         return;
       }
       // magpie restarts the plugin with the new options; give its service a moment.
-      $("status").textContent = tr("saved");
+      say(tr("saved"), true);
       f.hidden = true;
       $("status").hidden = false;
       setTimeout(showHome, opts.role === "reporter" ? 0 : 3000);

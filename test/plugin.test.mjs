@@ -272,6 +272,12 @@ describe("page", () => {
     expect(html).not.toContain('type="module"');
     expect(boot).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|\bimport\b/);
     expect(boot).toContain("location.replace");
+    // The opening screen is magpie's bird over skeleton bars, not text; the text stays as the status label.
+    expect(html).toContain('<path id="bird"');
+    expect(html).toMatch(/<div id="status" role="status" aria-label="[^"]+"><div class="ld" aria-hidden="true">/);
+    expect(html).not.toContain('data-t="opening"');
+    expect(html).toContain("prefers-reduced-motion:reduce");
+    expect(boot).not.toMatch(/\$\("status"\)\.textContent/);
   });
 
   test("parseQuery rejects junk", () => {

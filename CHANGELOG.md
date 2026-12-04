@@ -2,6 +2,10 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.5.2] - 2026-12-04
+
+- The first screen while the page opens shows magpie's bird hopping over skeleton bars instead of the text "Opening Fleet Usage History…" (screen readers still hear it). Messages such as "the page service isn't running" replace the bird when there is something to read.
+
 ## [0.5.1] - 2026-12-04
 
 - Shorter lists. Machines, colleagues, agents, models, providers and model speed show their top 8; "Show all N" unfolds the rest in place (no reload). Requests and sessions show 20 per page with page numbers (1 … 3 4 5 … last) and a 20 / 50 / 100 per-page menu.
