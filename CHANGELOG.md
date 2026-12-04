@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.6.0] - 2026-12-04
+
+- An upload map at the top of the overview, after magpie's own routing view: each uploading computer's card wired to this archive, then to a summary ("2 of 5 uploading · last upload 3 min ago"). A computer that uploaded within the upload interval + 5 minutes (15 by default) has a flowing wire with a dot riding it, and magpie's bird carries the archive's line; the rest lie still and faint. Top 8 computers, the rest counted. No script (SVG, CSS and SMIL); it updates on a reload or Sync, and stands still under reduced motion or with magpie's loading bird off.
+
+## [0.5.2] - 2026-12-04
+
+- The first screen while the page opens shows magpie's bird hopping over skeleton bars instead of the text "Opening Fleet Usage History…" (screen readers still hear it). Messages such as "the page service isn't running" replace the bird when there is something to read.
+
 ## [0.5.1] - 2026-12-04
 
 - Shorter lists. Machines, colleagues, agents, models, providers and model speed show their top 8; "Show all N" unfolds the rest in place (no reload). Requests and sessions show 20 per page with page numbers (1 … 3 4 5 … last) and a 20 / 50 / 100 per-page menu.
