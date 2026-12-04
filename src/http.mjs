@@ -47,8 +47,8 @@ function renderFor(engine, db, q, s, now) {
   if (!m || m.v !== v) metaMemo.set(db, (m = { v, meta: queryMeta(db) }));
   const meta = m.meta;
   let extra = null;
-  if (q.view === "requests") extra = queryRequests(db, { ...base, search: q.search }, { limit: PAGE_SIZE.requests, offset: q.page * PAGE_SIZE.requests });
-  else if (q.view === "sessions") extra = querySessions(db, base, { sort: q.sort, limit: PAGE_SIZE.sessions, offset: q.page * PAGE_SIZE.sessions });
+  if (q.view === "requests") extra = queryRequests(db, { ...base, search: q.search }, { limit: q.size || PAGE_SIZE.requests, offset: q.page * (q.size || PAGE_SIZE.requests) });
+  else if (q.view === "sessions") extra = querySessions(db, base, { sort: q.sort, limit: q.size || PAGE_SIZE.sessions, offset: q.page * (q.size || PAGE_SIZE.sessions) });
   const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
   const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
   // The daily heatmap always covers the last 53 weeks, whatever the range.

@@ -4,6 +4,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## [0.5.1] - 2026-12-04
 
+- Shorter lists. Machines, colleagues, agents, models, providers and model speed show their top 8; "Show all N" unfolds the rest in place (no reload). Requests and sessions show 20 per page with page numbers (1 … 3 4 5 … last) and a 20 / 50 / 100 per-page menu.
 - No more white flash when switching pages in magpie for Mac: the page now states its color scheme and background in its first bytes, so the moment before the new page's styles arrive shows the page's own color (WebKit painted it white).
 
 ## [0.5.0] - 2026-12-04

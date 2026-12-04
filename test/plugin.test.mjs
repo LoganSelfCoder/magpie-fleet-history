@@ -8,7 +8,7 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
@@ -275,11 +275,28 @@ describe("page", () => {
   });
 
   test("parseQuery rejects junk", () => {
-    const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink"));
-    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", hm: "tokens", theme: "", tk: "", back: "", lang: "" });
+    const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink&n=7"));
+    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", size: 0, hm: "tokens", theme: "", tk: "", back: "", lang: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
+    expect(parseQuery(new URLSearchParams("n=50")).size).toBe(50);
+  });
+
+  test("long short-lists show FOLD_AT rows and unfold the rest in place, without a link", () => {
+    const T = (k, v) => (k === "showAll" ? `all ${v.n}` : k);
+    const rows = Array.from({ length: 12 }, (_, i) => `<tr><td>r${i}</td></tr>`);
+    const out = foldTable("models", "<thead></thead>", rows, "<tr><td>none</td></tr>", T);
+    const [shown, rest] = out.split('<tbody class="more">');
+    expect(shown.match(/<tr>/g).length).toBe(FOLD_AT);
+    expect(rest.match(/<tr>/g).length).toBe(12 - FOLD_AT);
+    expect(out).toContain('<input type="checkbox" class="mor" id="more-models">');
+    expect(out).toContain('<label class="morel" for="more-models">');
+    expect(out).toContain("all 12");
+    expect(out).not.toContain("href=");
+    const few = foldTable("x", "<thead></thead>", rows.slice(0, 3), "", T);
+    expect(few).not.toContain("more");
+    expect(foldTable("x", "<thead></thead>", [], "<tr><td>none</td></tr>", T)).toContain("none");
   });
 
   test("the page's color and scheme come first, so the moment between pages isn't white", async () => {
