@@ -8,7 +8,7 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT, flowMap } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
@@ -303,6 +303,27 @@ describe("page", () => {
     const few = foldTable("x", "<thead></thead>", rows.slice(0, 3), "", T);
     expect(few).not.toContain("more");
     expect(foldTable("x", "<thead></thead>", [], "<tr><td>none</td></tr>", T)).toContain("none");
+  });
+
+  test("upload map: recent uploaders' wires flow with a dot, the rest lie still; top FOLD_AT, no script", () => {
+    const now = Date.parse("2026-12-04T12:00:00Z");
+    const t = (k, v) => k + (v ? JSON.stringify(v) : "");
+    const T = t;
+    const h = (id, minAgo, extra = {}) => ({ computer: id, name: id, lastPush: minAgo == null ? null : now - minAgo * 60000, reporting: minAgo != null, ...extra });
+    const health = [h("a", 3), h("b", 40), h("via:x", 1), h("c", null, { self: true, lastCall: now - 60000 })];
+    const out = flowMap({ health, byComputer: [{ computer: "a", calls: 12 }], now, t, T, label: (id) => id, windowMs: 15 * 60000 });
+    expect(out.match(/<path class="live"/g).length).toBe(3); // a, c (self, by its last call), and the wire out
+    expect(out.match(/<path class="rest"/g).length).toBe(1); // b
+    expect(out.match(/<circle class="pkt"/g).length).toBe(2);
+    expect(out).not.toContain("via:x");
+    expect(out).toContain('flowActive{"a":2,"n":3}');
+    expect(out).not.toMatch(/<script|on[a-z]+=/);
+    const many = Array.from({ length: 11 }, (_, i) => h("m" + i, 100));
+    const big = flowMap({ health: many, now, t, T, label: (id) => id, windowMs: 15 * 60000 });
+    expect(big.match(/class="fl-src[ "]/g).length).toBe(FOLD_AT + 1);
+    expect(big).toContain('flowMore{"n":3}');
+    expect(big).not.toContain('class="live"');
+    expect(flowMap({ health: [], now, t, T, label: (id) => id, windowMs: 1 })).toBe("");
   });
 
   test("the page's color and scheme come first, so the moment between pages isn't white", async () => {
