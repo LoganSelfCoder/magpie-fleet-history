@@ -654,11 +654,13 @@ table.rows tbody tr:hover td{background:none}
 }
 `;
 
-export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null, hours = null, look = {} }) {
+export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null, hours = null, look = {}, tokenMissing = false }) {
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
   q = { ...q, lang: q.lang || "" };
+  // A missing token gets its own note that says how to fix it; other problems stay as they are.
+  const problem = tokenMissing ? withoutTokenError(status.lastError) : status.lastError;
   const tz = options.timeZone;
   const bounds = rangeBounds(q, tz, now);
   const hourly = HOURLY.has(q.range);
@@ -830,7 +832,8 @@ ${look.noBird ? "" : BIRD_DEFS}
 <div class="filters">${machineMenu}${agentMenu}${modelMenu}</div>
 <main id="mfh-main">
 ${notice ? `<div class="note">${esc(notice)}</div>` : ""}
-${status.lastError ? `<div class="note bad">${T("lastProblem", { e: status.lastError })}</div>` : ""}
+${tokenMissing ? noTokenNote(q, T) : ""}
+${problem ? `<div class="note bad">${T("lastProblem", { e: problem })}</div>` : ""}
 ${staleList.length ? `<div class="note bad">${T("staleNote", { h: options.staleHours, list: staleList.map((h) => label(h.computer)).join(", ") })}</div>` : ""}
 ${body}
 <div class="foot">${T("foot", { raw: fmtInt(rawTotal), a: fmtInt(src.archive?.n || 0), f: fmtInt(src.feed?.n || 0), v: fmtInt((src.archive?.via || 0) + (src.feed?.via || 0)), calls: fmtInt(meta.calls), tz: tz || t("hostTz"), ver: VERSION })}</div>
@@ -842,6 +845,19 @@ ${body}
 export function renderError(message, lang = "en") {
   const t = translator(lang);
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${esc(t("title"))}</title><style>body{font:13px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;padding:16px 18px;margin:0}</style></head><body><h1 style="font-size:18px">${esc(t("title"))}</h1><p>${esc(message)}</p></body></html>`;
+}
+
+const NO_TOKEN = "no GitHub token";
+export function withoutTokenError(err) {
+  if (!err) return err;
+  const rest = String(err).split("; ").filter((p) => !p.includes(NO_TOKEN));
+  return rest.length ? rest.join("; ") : null;
+}
+
+/** "No token yet": what to do about it, with the way to Settings when there is one. */
+export function noTokenNote(q, T) {
+  const s = settingsHref(q);
+  return `<div class="note bad">${T("noToken")}${s ? ` <a href="${esc(s)}" target="_self">⚙ ${T("settings")}</a>` : ""}</div>`;
 }
 
 /** Options a person sets, in the order the help page lists them. */
@@ -861,6 +877,7 @@ pre{padding:8px 10px;border-radius:6px;background:color-mix(in srgb,CanvasText 6
 <h1>⚙ ${T("settings")}</h1>
 <p>${T("setWhy")}</p>
 <ol><li>${T("setStep1")}</li><li>${T("setStep2")}</li><li>${T("setStep3")}</li></ol>
+<p>${T("setToken")}</p>
 ${options.role === "reporter" ? `<p>${T("setHome")}</p>` : ""}
 <p>${T("setNow")}</p>
 <pre>${esc(JSON.stringify(SETTABLE.reduce((o, k) => ((o[k] = options[k] ?? ""), o), {}), null, 2))}</pre>

@@ -32,7 +32,7 @@ body { margin: 0; padding: 24px; }
 #setup label.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
 #setup label.field { display: block; margin: 10px 0; }
 #setup label.field span { display: block; margin-bottom: 3px; }
-#setup input[type=text], #setup select { width: 100%; box-sizing: border-box; }
+#setup input[type=text], #setup input[type=password], #setup select { width: 100%; box-sizing: border-box; }
 #setup .hint, #setup small { color: var(--magpie-muted, GrayText); }
 #setup .role { margin: 12px 0; font-weight: 600; }
 #setup .err { color: var(--magpie-red, #d70015); min-height: 1.4em; }
@@ -40,6 +40,7 @@ body { margin: 0; padding: 24px; }
 #home { max-width: 560px; }
 #home h1 { font-size: 18px; margin: 0 0 8px; }
 #home .hint { color: var(--magpie-muted, GrayText); }
+#homeToken { color: var(--magpie-amber, #b25000); }
 </style>
 </head>
 <body>
@@ -50,6 +51,7 @@ body { margin: 0; padding: 24px; }
   <h1 data-t="homeH1">Fleet Usage History</h1>
   <p data-t="homeRole">This machine is a reporter: it uploads its usage to the archive repo. The dashboard is on another machine.</p>
   <p class="hint" id="homeInfo"></p>
+  <p id="homeToken" hidden><span data-t="homeToken">This computer has no GitHub token set here yet; without one it can't sync with the repo. Open ⚙ Settings and paste a token.</span> <button type="button" id="tokenOk" data-t="tokenOk">It's set up in a file; don't ask again</button></p>
   <div class="row"><button type="button" id="toDetails" data-t="toDetails">View details</button><button type="button" id="toSetup" data-t="toSetup">⚙ Settings</button></div>
 </div>
 <form id="setup" hidden novalidate>
@@ -62,10 +64,11 @@ body { margin: 0; padding: 24px; }
   </fieldset>
   <p class="role" id="role"></p>
   <label class="field"><span data-t="repo">Archive repo (owner/name, private)</span><input type="text" id="repo" placeholder="owner/name" autocomplete="off" spellcheck="false"></label>
+  <label class="field"><span data-t="token">GitHub token</span><input type="password" id="githubToken" autocomplete="off" spellcheck="false" data-tp="tokenPh" placeholder="paste a token; a saved one isn't shown, leave empty to keep it"></label>
+  <p class="hint" data-t="tokenHint">It needs read and write access to the archive repo: GitHub → Settings → Developer settings → Fine-grained tokens, pick the archive repo, set Contents to Read and write. The token is kept only in the plugin's data dir on this computer (credentials.json), not in magpie's options.</p>
   <label class="field"><span data-t="name">Name for this machine (optional)</span><input type="text" id="deviceName" maxlength="64" data-tp="namePh" placeholder="defaults to magpie's computer name" autocomplete="off"></label>
   <label class="field"><span data-t="tz">Time zone for days on the dashboard</span><input type="text" id="timeZone" placeholder="e.g. Europe/Berlin" autocomplete="off" spellcheck="false"></label>
   <label class="field"><span data-t="lang">Language</span><select id="language"><option value="" data-t="langAuto">Same as magpie</option><option value="en">English</option><option value="zh">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
-  <p class="hint" data-t="tokenHint">The GitHub token is never entered here: options are stored in plain text. Put <code>{"githubToken": "…"}</code> in <code>credentials.json</code> in the plugin's data dir; the next page says whether it was found and where the file goes.</p>
   <p class="err" id="err" role="alert"></p>
   <div class="row"><button type="button" id="save" data-t="save">Save</button><button type="button" id="cancel" hidden data-t="cancel">Cancel</button></div>
 </form>
