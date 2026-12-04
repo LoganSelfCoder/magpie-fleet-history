@@ -227,6 +227,10 @@ describe("page", () => {
       expect(body).not.toContain("<script");
       expect(body).not.toContain("m-<x>");
       expect(body).toContain("Fleet Usage History");
+      // Dropdowns are one exclusive group (opening one closes the others); filter menus open rightward from the button's left edge.
+      expect(body).not.toMatch(/<details class="menu/);
+      expect((body.match(/<details name="mfh-menu" class="menu/g) || []).length).toBeGreaterThanOrEqual(3);
+      expect(body).toContain(".filters details.menu .pop{left:0;right:auto}");
     }
     const forbidden = handle(e2, new Request("http://127.0.0.1:18795/", { headers: { host: "evil.example:18795" } }), 18795);
     expect(forbidden.status).toBe(403);

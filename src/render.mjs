@@ -428,6 +428,7 @@ form.pop button{grid-column:1/-1;justify-self:end;font:inherit;border:0;border-r
 .tabs a{padding:4px 14px;font-size:13px}
 .filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .filters .menu summary.btn{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.filters details.menu .pop{left:0;right:auto}
 form.search{display:inline-flex;gap:6px}
 form.search input{font:inherit;font-size:12.5px;color:var(--fg);background:var(--card);border:0;box-shadow:0 0 0 .5px var(--line);border-radius:6px;padding:4px 9px;width:240px}
 form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padding:3px 10px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--fg-2);cursor:pointer}
@@ -511,22 +512,22 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const hidden = [...keep].map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
   const today = dayKeyFn(tz)(now);
   const customLabel = q.range === "custom" ? `${q.from || "…"} → ${q.to || "…"}` : t("range.custom");
-  const custom = `<details class="menu cust${q.range === "custom" ? " on" : ""}"><summary class="btn">▦ ${esc(customLabel)}</summary><form class="pop" method="get" action="">${hidden}<input type="hidden" name="range" value="custom">
+  const custom = `<details name="mfh-menu" class="menu cust${q.range === "custom" ? " on" : ""}"><summary class="btn">▦ ${esc(customLabel)}</summary><form class="pop" method="get" action="">${hidden}<input type="hidden" name="range" value="custom">
 <label for="r-from">${T("from")}</label><input id="r-from" type="date" name="from" value="${esc(q.from)}" max="${esc(today)}">
 <label for="r-to">${T("to")}</label><input id="r-to" type="date" name="to" value="${esc(q.to || today)}" max="${esc(today)}">
 <button type="submit">${T("apply")}</button></form></details>`;
   const fixed = RANGES.filter(([k]) => k !== "custom");
   const rangeSeg = `<nav class="seg rseg" aria-label="Range">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</nav>`;
-  const rangeMenu = `<details class="menu rmenu"><summary>${esc(q.range === "custom" ? customLabel : t(`range.${q.range}`))} ▾</summary><div class="pop">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</div></details>`;
+  const rangeMenu = `<details name="mfh-menu" class="menu rmenu"><summary>${esc(q.range === "custom" ? customLabel : t(`range.${q.range}`))} ▾</summary><div class="pop">${fixed.map(([k]) => `<a class="${k === q.range ? "on" : ""}" href="${esc(href(q, { range: k }))}">${T(`range.${k}`)}</a>`).join("")}</div></details>`;
   const tabs = `<nav class="seg tabs" aria-label="View">${VIEWS.map((v) => `<a class="${v === q.view ? "on" : ""}" href="${esc(href(q, { view: v }))}">${T(`tab.${v}`)}</a>`).join("")}</nav>`;
-  const menu = (text, items) => `<details class="menu"><summary class="btn">${esc(text)} ▾</summary><div class="pop">${items.map(([on, link, name, n]) => `<a class="${on ? "on" : ""}" href="${esc(link)}"><span>${esc(name)}</span></a>`).join("")}</div></details>`;
+  const menu = (text, items) => `<details name="mfh-menu" class="menu"><summary class="btn">${esc(text)} ▾</summary><div class="pop">${items.map(([on, link, name, n]) => `<a class="${on ? "on" : ""}" href="${esc(link)}"><span>${esc(name)}</span></a>`).join("")}</div></details>`;
   const agents = meta.agents || [];
   const agentName = (k) => (agents.find((a) => a.key === k) || {}).name || k;
   const agentMenu = menu(q.agent ? agentName(q.agent) : t("allAgents"), [[!q.agent, href(q, { agent: "" }), t("allAgents"), null], ...agents.map((a) => [a.key === q.agent, href(q, { agent: a.key }), a.name || a.key])]);
   const modelMenu = menu(q.model || t("allModels"), [[!q.model, href(q, { model: "" }), t("allModels"), null], ...meta.models.map((m) => [m === q.model, href(q, { model: m }), m, null])]);
   // Links in a <details> menu, not a form or script: works in a sandboxed frame.
   const machines = health.filter((h) => h.calls > 0 || h.reporting).sort((a, b) => b.calls - a.calls);
-  const machineMenu = `<details class="menu"><summary class="btn">${q.computer ? esc(label(q.computer)) : T("allMachines")} ▾</summary><div class="pop">
+  const machineMenu = `<details name="mfh-menu" class="menu"><summary class="btn">${q.computer ? esc(label(q.computer)) : T("allMachines")} ▾</summary><div class="pop">
 <a class="${q.computer ? "" : "on"}" href="${esc(href(q, { computer: "" }))}"><span>${T("allMachines")}</span></a>
 ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href="${esc(href(q, { computer: h.computer }))}"><span>${esc(label(h.computer))}</span></a>`).join("")}
 </div></details>`;

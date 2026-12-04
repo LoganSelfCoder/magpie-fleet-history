@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.4.8] - 2026-12-04
+
+- Dropdowns: only one menu (machine, agent, model, range) is open at a time; opening another closes the previous one. The machine/agent/model menus now open from the button's left edge instead of growing leftward, so they're no longer cut off at the left side of the page.
+- No action needed.
+
 ## [0.4.7] - 2026-12-03
 
 - Usage heatmap: the weekday labels stay pinned on the left while the weeks scroll sideways, and the stray vertical scrollbar (the grid was 2 px taller than its box) is gone.
