@@ -125,7 +125,17 @@ function readJson(file) {
   }
 }
 
-/** GitHub token from env or <dataDir>/credentials.json ({"githubToken": "..."}). Never from options. */
+/**
+ * magpie's own look settings (Settings › Appearance) from its settings.json: "noBird" keeps the
+ * bird off loading skeletons, "reduceMotion" stills animations. Read per page so a change shows
+ * on the next click.
+ */
+export function readLook(configDir) {
+  const s = configDir ? readJson(path.join(configDir, "settings.json")) : null;
+  return { noBird: !!(s && s.noBird === true), reduceMotion: !!(s && s.reduceMotion === true) };
+}
+
+/** GitHub token from env or or <dataDir>/credentials.json ({"githubToken": "..."}). Never from options. */
 export function readToken(dataDir, env = process.env) {
   if (env[TOKEN_ENV] && env[TOKEN_ENV].trim()) return env[TOKEN_ENV].trim();
   const c = readJson(path.join(dataDir, "credentials.json"));

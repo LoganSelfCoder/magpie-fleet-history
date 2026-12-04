@@ -12,6 +12,14 @@ import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, fold
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
+import { NAV_HASH, NAV_JS } from "../src/nav.mjs";
+
+// The page carries exactly one script: the inline navigation helper, pinned by hash in the CSP. It may not fetch, store or touch history.
+function onlyNavScript(body) {
+  expect((body.match(/<script/gi) || []).length).toBe(1);
+  expect(body).toContain(`<script>${NAV_JS}</script>`);
+  for (const bad of ["fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "history.", "import(", "eval(", "innerHTML=t", "src="]) expect(NAV_JS).not.toContain(bad);
+}
 import { withLock } from "../src/lock.mjs";
 
 const SELF = "aaaaaaaaaaaaaaaa";
@@ -222,9 +230,12 @@ describe("page", () => {
       const res = handle(e2, new Request(`http://127.0.0.1:18795/${qs}`, { headers: { host: "127.0.0.1:18795" } }), 18795);
       expect(res.status).toBe(200);
       const body = await res.text();
-      expect(body).not.toContain("fetch(");
       expect(body).not.toContain('type="module"');
-      expect(body).not.toContain("<script");
+      onlyNavScript(body);
+      expect(res.headers.get("content-security-policy")).toContain(`script-src ${NAV_HASH};`);
+      expect(body).toContain('<main id="mfh-main">');
+      expect(body).toContain('<path id="bird"');
+      expect(body).not.toContain('data-bird="off"');
       expect(body).not.toContain("m-<x>");
       expect(body).toContain("Fleet Usage History");
       // Dropdowns are one exclusive group (opening one closes the others); filter menus open rightward from the button's left edge.
@@ -237,6 +248,12 @@ describe("page", () => {
     const sync = handle(e2, new Request("http://127.0.0.1:18795/?sync=1&range=7d", { headers: { host: "127.0.0.1:18795" } }), 18795);
     expect(sync.status).toBe(303);
     expect(sync.headers.get("location")).toBe("?range=7d");
+    // magpie's "no bird" / "reduce motion" settings reach the page.
+    writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ noBird: true, reduceMotion: true }));
+    const quiet = await handle(e2, new Request("http://127.0.0.1:18795/?range=90d", { headers: { host: "127.0.0.1:18795" } }), 18795).text();
+    expect(quiet).toContain('data-bird="off" data-motion="reduce"');
+    expect(quiet).not.toContain('<path id="bird"');
+    fs.rmSync(path.join(dir, "settings.json"));
     engine.stop();
   });
 
@@ -280,13 +297,13 @@ describe("page", () => {
     const page = await get(e1, qs).text();
     expect(page).toContain(`href="${ok}?setup=1"`);
     expect(page).toMatch(/href="\?[^"]*back=/);
-    expect(page).not.toMatch(/<script/i);
+    onlyNavScript(page);
     const zhPage = await get(e1, "?lang=zh-CN&range=today").text();
     expect(zhPage).toContain('<html lang="zh"');
     expect(zhPage).toContain("今天");
     expect(zhPage).toContain("每小时费用");
     expect(await get(e1, "?range=custom&from=2026-01-01&to=2026-01-31").text()).toContain("2026-01-01 → 2026-01-31");
-    // Tabs: overview has the heatmap; requests and sessions render their tables, with no script.
+    // Tabs: overview has the heatmap; requests and sessions render their tables, each with only the navigation script.
     expect(zhPage).toContain('class="heat-grid"');
     // Heatmap cells and chart bars carry their details for hover, tap and long press; no title tooltips.
     expect(zhPage).toMatch(/<i class="ht\d hn\d hc\d" style="grid-area:\d+\/\d+" tabindex="-1" data-tip="[^"]+"><\/i>/);
@@ -303,11 +320,11 @@ describe("page", () => {
     expect(zhPage).toContain("请求");
     const req = await get(e1, "?v=requests&range=all&lang=zh").text();
     expect(req).toContain("平均耗时");
-    expect(req).not.toMatch(/<script/i);
+    onlyNavScript(req);
     expect(await get(e1, "?v=requests&range=all&st=fail&s=%25_x").text()).toContain("Requests");
     const ses = await get(e1, "?v=sessions&range=all&ss=cost&p=3").text();
     expect(ses).toContain("Sessions");
-    expect(ses).not.toMatch(/<script/i);
+    onlyNavScript(ses);
     const sync = get(e1, qs + "&sync=1");
     expect(sync.headers.get("location")).toContain("back=");
     e1.stop();

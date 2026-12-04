@@ -83,7 +83,7 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
   }
 
   return {
-    options, dataDir, identity, base, role, credentials,
+    options, dataDir, configDir: cfgDir, identity, base, role, credentials,
     run, trigger,
     start() {
       if (timer) return;

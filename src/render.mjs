@@ -1,7 +1,10 @@
 // Server-rendered page. Behind an access proxy the page frame cannot fetch()
 // and module scripts are unsafe, so everything is rendered here: inline CSS,
-// inline SVG, and plain links / GET forms for every interaction. No script needed.
+// inline SVG, and plain links / GET forms for every interaction. One small inline script
+// (src/nav.mjs) only keeps the scroll position and shows a loading skeleton while the next
+// page comes; without it every link and form still works.
 import { VERSION } from "./config.mjs";
+import { BIRD_DEFS, NAV_CSS, NAV_JS } from "./nav.mjs";
 import { pickLang, translator } from "./i18n.mjs";
 
 // [key, days back]; "today" starts at local midnight, "custom" uses ?from=&to= (local dates).
@@ -497,7 +500,7 @@ table.rows tbody tr:hover td{background:none}
 }
 `;
 
-export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null, hours = null }) {
+export function renderPage({ q, view, meta, health, status, options, now = Date.now(), notice = "", extra = null, hours = null, look = {} }) {
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
@@ -655,16 +658,20 @@ ${colleagues.length ? `<div class="sec"><h2>${T("colleaguesH")}</h2><span>${T("c
 </div>
 `;
   }
-  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${T("title")}</title><style>${STYLE}${tokenCss}</style></head><body>
+  return `<!doctype html><html lang="${esc(lang)}"${q.theme ? ` data-theme="${q.theme}"` : ""}${look.noBird ? ' data-bird="off"' : ""}${look.reduceMotion ? ' data-motion="reduce"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${T("title")}</title><style>${STYLE}${NAV_CSS}${tokenCss}</style></head><body>
+${look.noBird ? "" : BIRD_DEFS}
 <div class="top">${tabs}${rangeSeg}${rangeMenu}${custom}<span class="sp"></span>
 <span class="muted synctext" style="font-size:12px">${status.running ? T("syncing") : T("synced", { ago: ago(status.lastRunAt, now, t) })}</span><a class="btn" href="${esc(href(q, { sync: true }))}" title="${T("syncTitle")}">↻ ${T("sync")}</a>${q.back ? `<a class="btn" href="${esc(settingsHref(q))}" target="_self" title="${T("settingsTitle")}">⚙ ${T("settings")}</a>` : ""}</div>
 <div class="filters">${machineMenu}${agentMenu}${modelMenu}</div>
+<main id="mfh-main">
 ${notice ? `<div class="note">${esc(notice)}</div>` : ""}
 ${status.lastError ? `<div class="note bad">${T("lastProblem", { e: status.lastError })}</div>` : ""}
 ${staleList.length ? `<div class="note bad">${T("staleNote", { h: options.staleHours, list: staleList.map((h) => label(h.computer)).join(", ") })}</div>` : ""}
 ${body}
 <div class="foot">${T("foot", { raw: fmtInt(rawTotal), a: fmtInt(src.archive?.n || 0), f: fmtInt(src.feed?.n || 0), v: fmtInt((src.archive?.via || 0) + (src.feed?.via || 0)), calls: fmtInt(meta.calls), tz: tz || t("hostTz"), ver: VERSION })}</div>
+</main>
+<script>${NAV_JS}</script>
 </body></html>`;
 }
 
