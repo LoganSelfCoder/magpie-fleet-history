@@ -40,7 +40,7 @@ const metaMemo = new WeakMap();
 function renderFor(engine, db, q, s, now) {
   const t = translator(pageLang(q, engine.options));
   const { since, until } = rangeBounds(q, engine.options.timeZone, now);
-  const base = { since, until, computer: q.computer, model: q.model, agent: q.agent };
+  const base = { since, until, computer: q.computer, model: q.model, agent: q.agent, cache: q.cache };
   const view = queryView(db, base);
   const v = dataVersion(db);
   let m = metaMemo.get(db);
@@ -52,7 +52,7 @@ function renderFor(engine, db, q, s, now) {
   const health = machineHealth(meta, { staleHours: engine.options.staleHours, now, selfId: engine.identity.id });
   const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
   // The daily heatmap always covers the last 53 weeks, whatever the range.
-  const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
+  const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent, cache: q.cache });
   const tokenMissing = !!engine.options.repo && !engine.credentials().present;
   return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours, look: readLook(engine.configDir), tokenMissing });
 }

@@ -1,6 +1,6 @@
 {
   "name": "magpie-fleet-history",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Keep every computer's magpie usage forever, past the 90-day sync window, on one dashboard. Stored in your own private GitHub repo.",
   "type": "module",
   "main": "./index.mjs",

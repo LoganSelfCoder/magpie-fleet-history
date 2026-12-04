@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.8.0] - 2026-12-04
+
+- As in magpie itself, the "Token" label on the stats card is now a menu: "Without cache" (input and output, the default) or "With cache" (also counts cache reads and writes). It's on the overview, requests and sessions pages, and the choice carries through every link on the page.
+- The switch covers every token number in the plugin: the card total, the hourly/daily chart, the heatmap, the computer, agent and session tables, and the sessions' median and p90. The heatmap and computer table used to count cache while the rest didn't; now all of them leave it out by default.
+
 ## [0.7.0] - 2026-12-04
 
 - Paste the GitHub token on the setup screen (a password field; a saved token isn't shown, leave it empty to keep it) instead of writing credentials.json by hand. The token reaches the plugin through its options once; the plugin moves it into credentials.json in its data dir as it starts, and the setup screen then saves the options again without it. A `githubToken` typed into magpie's own Options JSON works too and is cleared the next time the plugin's page opens.
