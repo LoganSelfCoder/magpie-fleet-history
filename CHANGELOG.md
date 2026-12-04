@@ -2,6 +2,11 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.6.1] - 2026-12-04
+
+- The upload map shows where the data really goes: each computer → the Git archive repo → this computer's archive (with when it last pulled the repo). Before, every computer was wired straight to the viewing computer.
+- A computer that pushed within the window (upload interval + 5 min) has a flowing wire with magpie's flying magpie (from magpie's routing view, wings beating) going over it; an older one keeps its last line, still; one that never pushed is faint. A magpie perches on the repo and idles (tail flicks, pecks, ruffles a wing).
+
 ## [0.6.0] - 2026-12-04
 
 - An upload map at the top of the overview, after magpie's own routing view: each uploading computer's card wired to this archive, then to a summary ("2 of 5 uploading · last upload 3 min ago"). A computer that uploaded within the upload interval + 5 minutes (15 by default) has a flowing wire with a dot riding it, and magpie's bird carries the archive's line; the rest lie still and faint. Top 8 computers, the rest counted. No script (SVG, CSS and SMIL); it updates on a reload or Sync, and stands still under reduced motion or with magpie's loading bird off.

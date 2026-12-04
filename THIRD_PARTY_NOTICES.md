@@ -1,6 +1,6 @@
 # Third-party notices
 
-`src/bird.svg` is magpie's bird (shape and clip paths) from magpie's `internal/gui/assets/index.html`, https://github.com/yetone/magpie, used under the MIT License:
+`src/bird.svg` is magpie's bird (shape and clip paths) from magpie's `internal/gui/assets/index.html`, https://github.com/yetone/magpie, used under the MIT License. The flying magpie in the upload map (`FLIER` in `src/render.mjs`) and its wing beat are from magpie's routing plugin, `internal/gui/assets/plugins/routing/client.js` and `routing.css`, under the same license:
 
 ```
 MIT License

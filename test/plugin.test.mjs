@@ -305,25 +305,34 @@ describe("page", () => {
     expect(foldTable("x", "<thead></thead>", [], "<tr><td>none</td></tr>", T)).toContain("none");
   });
 
-  test("upload map: recent uploaders' wires flow with a dot, the rest lie still; top FOLD_AT, no script", () => {
+  test("upload map: computers → Git repo → this archive; recent wires flow with a flying magpie, older keep a still line", () => {
     const now = Date.parse("2026-12-04T12:00:00Z");
     const t = (k, v) => k + (v ? JSON.stringify(v) : "");
     const T = t;
     const h = (id, minAgo, extra = {}) => ({ computer: id, name: id, lastPush: minAgo == null ? null : now - minAgo * 60000, reporting: minAgo != null, ...extra });
     const health = [h("a", 3), h("b", 40), h("via:x", 1), h("c", null, { self: true, lastCall: now - 60000 })];
-    const out = flowMap({ health, byComputer: [{ computer: "a", calls: 12 }], now, t, T, label: (id) => id, windowMs: 15 * 60000 });
-    expect(out.match(/<path class="live"/g).length).toBe(3); // a, c (self, by its last call), and the wire out
-    expect(out.match(/<path class="rest"/g).length).toBe(1); // b
-    expect(out.match(/<circle class="pkt"/g).length).toBe(2);
+    const base = { byComputer: [{ computer: "a", calls: 12 }], now, t, T, label: (id) => id, windowMs: 15 * 60000, repo: "o/usage-archive", pulledAt: now - 120000 };
+    const out = flowMap({ health, ...base });
+    expect(out.match(/<path class="live"/g).length).toBe(2); // a, and repo → this archive
+    expect(out.match(/<path class="kept"/g).length).toBe(1); // b: its last line stays, still
+    expect(out.match(/<path class="none"/g).length).toBe(1); // c never pushed
+    expect(out.match(/class="fl-fly"/g).length).toBe(2); // a flying magpie on each live wire
+    expect(out).toContain('class="fl-perch"'); // and one perched on the repo
+    expect(out).toContain("flowHub");
+    expect(out).toContain("usage-archive");
     expect(out).not.toContain("via:x");
-    expect(out).toContain('flowActive{"a":2,"n":3}');
+    expect(out).toContain('flowActive{"a":1,"n":3}');
     expect(out).not.toMatch(/<script|on[a-z]+=/);
+    const quiet = flowMap({ health: [h("b", 40)], ...base });
+    expect(quiet).not.toContain('class="fl-fly"');
+    expect(quiet).not.toContain('class="live"');
+    expect(quiet.match(/<path class="kept"/g).length).toBe(2);
     const many = Array.from({ length: 11 }, (_, i) => h("m" + i, 100));
-    const big = flowMap({ health: many, now, t, T, label: (id) => id, windowMs: 15 * 60000 });
+    const big = flowMap({ health: many, ...base });
     expect(big.match(/class="fl-src[ "]/g).length).toBe(FOLD_AT + 1);
     expect(big).toContain('flowMore{"n":3}');
-    expect(big).not.toContain('class="live"');
-    expect(flowMap({ health: [], now, t, T, label: (id) => id, windowMs: 1 })).toBe("");
+    expect(flowMap({ health: [], ...base })).toBe("");
+    expect(flowMap({ health, ...base, repo: "" })).toBe(""); // no repo, nothing travels
   });
 
   test("the page's color and scheme come first, so the moment between pages isn't white", async () => {
