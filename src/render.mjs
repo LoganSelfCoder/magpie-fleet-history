@@ -13,6 +13,8 @@ export const VIEWS = ["overview", "requests", "sessions"];
 const SORTS = ["tokens", "cost", "calls", "recent"];
 export const PAGE_SIZE = { requests: 100, sessions: 50 };
 const HEAT_METRICS = ["tokens", "calls", "cost"];
+const HEAT_CLS = { tokens: "ht", calls: "hn", cost: "hc" };
+const HEAT_BG = [null, "color-mix(in srgb,var(--accent) 28%,var(--line-2))", "color-mix(in srgb,var(--accent) 50%,var(--line-2))", "color-mix(in srgb,var(--accent) 74%,var(--line-2))", "var(--accent)"];
 export const HEAT_DAYS = 371;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (s) => DATE_RE.test(s || "") && Number.isFinite(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s);
@@ -275,11 +277,13 @@ function dayHeatmap(days, { q, t, T, lang, tz, now }) {
   const today = Date.parse(fmtTime(now, tz).slice(0, 10) + "T00:00:00Z");
   const back = today - (HEAT_DAYS - 7) * 86400000;
   const start = back - ((new Date(back).getUTCDay() + 6) % 7) * 86400000; // that week's Monday
-  const metric = q.hm;
-  const val = (c) => (c ? c[metric] : 0);
-  const nz = [...days.entries()].filter(([d, c]) => d >= isoDay(start) && val(c) > 0).map(([, c]) => val(c)).sort((a, b) => a - b);
-  const cut = [0.25, 0.5, 0.75].map((p) => nz[Math.floor(p * nz.length)] ?? Infinity);
-  const level = (v) => (v <= 0 ? 0 : v < cut[0] ? 1 : v < cut[1] ? 2 : v < cut[2] ? 3 : 4);
+  // Every cell carries its level for all three metrics; radio buttons + CSS pick which one colours the grid,
+  // so switching metric doesn't reload the page (a reload jumped back to the top).
+  const level = Object.fromEntries(HEAT_METRICS.map((m) => {
+    const nz = [...days.entries()].filter(([d, c]) => d >= isoDay(start) && c[m] > 0).map(([, c]) => c[m]).sort((a, b) => a - b);
+    const cut = [0.25, 0.5, 0.75].map((p) => nz[Math.floor(p * nz.length)] ?? Infinity);
+    return [m, (v) => (!(v > 0) ? 0 : v < cut[0] ? 1 : v < cut[1] ? 2 : v < cut[2] ? 3 : 4)];
+  }));
   const dateF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric", weekday: "short" });
   const monF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", month: "short" });
   const wdF = new Intl.DateTimeFormat(lang, { timeZone: "UTC", weekday: "short" });
@@ -291,13 +295,14 @@ function dayHeatmap(days, { q, t, T, lang, tz, now }) {
     const d = isoDay(ms), col = Math.floor(i / 7) + 2, c = days.get(d);
     if (d.endsWith("-01") || i === 0) months.push([col, ms]);
     const tip = `${dateF.format(new Date(ms))}\n${t("heatDayTip", { t: fmtTok(c?.tokens || 0), n: fmtInt(c?.calls || 0), c: fmtCost(c?.cost || 0) })}`;
-    out += `<i class="l${level(val(c))}" style="grid-area:${(i % 7) + 2}/${col}" tabindex="-1" data-tip="${esc(tip)}"></i>`;
+    out += `<i class="${HEAT_METRICS.map((m) => `${HEAT_CLS[m]}${level[m](c?.[m] || 0)}`).join(" ")}" style="grid-area:${(i % 7) + 2}/${col}" tabindex="-1" data-tip="${esc(tip)}"></i>`;
   }
   // A month label sits over the week it starts in and runs to the next label; drop one that would be cramped.
   const labels = months.filter(([col], k) => (months[k + 1] ? months[k + 1][0] : weeks + 2) - col >= 2);
   out += labels.map(([col, ms], k) => `<span class="mo" style="grid-area:1/${col}/2/${labels[k + 1] ? labels[k + 1][0] : weeks + 2}">${esc(monF.format(new Date(ms)))}</span>`).join("");
-  const seg = HEAT_METRICS.map((m) => `<a class="${m === metric ? "on" : ""}" href="${esc(href(q, { hm: m, page: q.page }))}">${T(`hm.${m}`)}</a>`).join("");
-  return `<div class="heat-head"><div><div class="ht">${T("heatTitle")}</div><div class="hs">${T("heatSub", { n: weeks })}</div></div><nav class="seg">${seg}</nav></div>
+  const radios = HEAT_METRICS.map((m) => `<input type="radio" class="hmr" name="hm" id="hm-${m}"${m === q.hm ? " checked" : ""}>`).join("");
+  const seg = HEAT_METRICS.map((m) => `<label for="hm-${m}">${T(`hm.${m}`)}</label>`).join("");
+  return `${radios}<div class="heat-head"><div><div class="ht">${T("heatTitle")}</div><div class="hs">${T("heatSub", { n: weeks })}</div></div><nav class="seg">${seg}</nav></div>
 <div class="heat-scroll"><div class="heat-grid" role="img" aria-label="${T("heatTitle")}" style="--wk:${weeks}">${out}</div></div>
 <div class="heat-legend">${T("less")}${[0, 1, 2, 3, 4].map((l) => `<i class="l${l}"></i>`).join("")}${T("more")}</div>`;
 }
@@ -442,6 +447,12 @@ form.search button{font:inherit;font-size:12.5px;border:0;border-radius:6px;padd
 .heat-grid i:hover,.heat-grid i:focus,.heat-grid i:active{box-shadow:0 0 0 1.5px var(--fg-2)}
 .heat-grid .wd,.heat-grid .mo{font-size:10px;color:var(--muted);line-height:14px;white-space:nowrap}
 .heat-grid .wd{contain:size;align-self:stretch;display:flex;align-items:center;position:sticky;left:0;z-index:1;background:var(--card);box-shadow:3px 0 0 var(--card)}
+.hmr{display:none}
+.heat-head label{padding:3px 10px;border-radius:6px;color:var(--muted);font-size:12.5px;cursor:pointer}
+.heat-head label:hover{color:var(--fg)}
+${HEAT_METRICS.map((m) => `#hm-${m}:checked~.heat-head label[for=hm-${m}]`).join(",")}{background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--fg);box-shadow:inset 0 .5px 0 rgba(255,255,255,.08),0 1px 2px rgba(0,0,0,.25)}
+.heat-grid i{background:var(--line-2)}
+${[1, 2, 3, 4].map((l) => `${HEAT_METRICS.map((m) => `#hm-${m}:checked~.heat-scroll .${HEAT_CLS[m]}${l}`).join(",")}{background:${HEAT_BG[l]}}`).join("\n")}
 .l0{background:var(--line-2)}.l1{background:color-mix(in srgb,var(--accent) 28%,var(--line-2))}.l2{background:color-mix(in srgb,var(--accent) 50%,var(--line-2))}.l3{background:color-mix(in srgb,var(--accent) 74%,var(--line-2))}.l4{background:var(--accent)}
 .heat-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:10.5px;color:var(--muted);margin-top:8px}
 .heat-legend i{display:inline-block;width:11px;height:11px;border-radius:2px}

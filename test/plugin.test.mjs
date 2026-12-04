@@ -289,7 +289,12 @@ describe("page", () => {
     // Tabs: overview has the heatmap; requests and sessions render their tables, with no script.
     expect(zhPage).toContain('class="heat-grid"');
     // Heatmap cells and chart bars carry their details for hover, tap and long press; no title tooltips.
-    expect(zhPage).toMatch(/<i class="l\d" style="grid-area:\d+\/\d+" tabindex="-1" data-tip="[^"]+"><\/i>/);
+    expect(zhPage).toMatch(/<i class="ht\d hn\d hc\d" style="grid-area:\d+\/\d+" tabindex="-1" data-tip="[^"]+"><\/i>/);
+    // Heatmap metric switches in place (radio + CSS), not by reloading the page, so the page doesn't jump to the top.
+    expect(zhPage).toContain('<input type="radio" class="hmr" name="hm" id="hm-tokens" checked>');
+    expect(zhPage).toContain('<label for="hm-calls">');
+    expect(zhPage).not.toMatch(/href="[^"]*hm=/);
+    expect(zhPage).toContain("#hm-cost:checked~.heat-scroll .hc4");
     expect(zhPage).toContain('<div class="chart" role="img"');
     expect(zhPage).not.toMatch(/<i [^>]*title=/);
     // A repeat request is served from the page cache.

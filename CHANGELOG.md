@@ -5,6 +5,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 ## [0.4.8] - 2026-12-04
 
 - Dropdowns: only one menu (machine, agent, model, range) is open at a time; opening another closes the previous one. The machine/agent/model menus now open from the button's left edge instead of growing leftward, so they're no longer cut off at the left side of the page.
+- Usage heatmap: switching Token / Requests / Cost no longer reloads the page, so it stays where you scrolled instead of jumping back to the top. The choice now lasts until the page reloads (another filter link resets it to Token).
 - No action needed.
 
 ## [0.4.7] - 2026-12-03
