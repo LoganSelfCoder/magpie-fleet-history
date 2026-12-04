@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.5.0] - 2026-12-04
+
+- Switching no longer throws you back to the top. Tabs, range, machine / agent / model menus, sort, pages, search and Sync all come back at the same scroll position. While the next page loads, the content turns into skeleton cards and magpie's bird hops on them, like magpie's own loading screens; it follows magpie's settings (no loading bird / reduce motion, and the system's reduced motion). This adds one small inline script to the page, pinned by hash in the page's security policy; without it everything still works as plain links.
+- Search and custom dates now submit on magpie for Windows too (its sandbox dropped the form).
+- Dropdowns: only one menu (machine, agent, model, range) is open at a time; opening another closes the previous one. The machine/agent/model menus now open from the button's left edge instead of growing leftward, so they're no longer cut off at the left side of the page.
+- Usage heatmap: switching Token / Requests / Cost no longer reloads the page, so it stays where you scrolled instead of jumping back to the top. The choice now lasts until the page reloads (another filter link resets it to Token).
+- No action needed.
+
 ## [0.4.7] - 2026-12-03
 
 - Usage heatmap: the weekday labels stay pinned on the left while the weeks scroll sideways, and the stray vertical scrollbar (the grid was 2 px taller than its box) is gone.

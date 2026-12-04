@@ -16,7 +16,7 @@ Every change, including the maintainer's own, goes through a pull request.
 - **No real data.** Never commit real machine ids, machine or host names, domains, account names, repo names or tokens, not in code, tests, fixtures, screenshots or commit messages. Use placeholders such as `box-a` or `<owner>/<repo>`.
 - **No hard-coded hosts, ids or repos.** Everything machine-specific comes from plugin options or the data dir.
 - **Tokens stay out of options and logs.** Credentials are read from `credentials.json` or the environment, and redacted everywhere they could be printed.
-- **The page stays script-free.** It is rendered on the server and works in a sandboxed frame; interaction is links only.
+- **The page works without script.** It is rendered on the server and works in a sandboxed frame; every interaction is a link or a GET form. The only script is the inline helper in `src/nav.mjs` (scroll position, loading skeleton, form submit), pinned by hash in the CSP; it must not fetch, use storage or the history API, and nothing may depend on it.
 - **No new runtime dependencies** without discussing it in an issue first.
 - Keep README.md and README.zh-CN.md in step when behaviour or options change.
 

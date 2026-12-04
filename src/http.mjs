@@ -3,9 +3,11 @@
 import { dataVersion, queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
 import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, renderSettingsHelp, settingsHref } from "./render.mjs";
 import { translator } from "./i18n.mjs";
-import { redact, VERSION } from "./config.mjs";
+import { readLook, redact, VERSION } from "./config.mjs";
+import { NAV_HASH } from "./nav.mjs";
 
-const CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'";
+// The page's one inline script (src/nav.mjs) is allowed by its hash; nothing else runs.
+const CSP = `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src ${NAV_HASH}; base-uri 'none'`;
 
 function html(body, status = 200) {
   return new Response(body, {
@@ -51,7 +53,7 @@ function renderFor(engine, db, q, s, now) {
   const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
   // The daily heatmap always covers the last 53 weeks, whatever the range.
   const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
-  return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours });
+  return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours, look: readLook(engine.configDir) });
 }
 
 export function handle(engine, req, port, now = Date.now(), warm = true) {
