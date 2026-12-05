@@ -4,7 +4,7 @@ All notable changes to this plugin. Versions follow [Semantic Versioning](https:
 
 ## [0.8.0] - 2026-12-04
 
-- As in magpie itself, the "Token" label on the stats card is now a menu: "Without cache" (input and output, the default) or "With cache" (also counts cache reads and writes). It's on the overview, requests and sessions pages, and the choice carries through every link on the page.
+- As in magpie itself, the "Token" label on the stats card is now a menu: "Without cache" (input and output, the default) or "With cache" (also counts cache reads and writes). It's on the overview, requests and sessions pages, and the choice carries through every link and is kept in page.json in the plugin's data dir, so the plugin opens with the last one picked.
 - The switch covers every token number in the plugin: the card total, the hourly/daily chart, the heatmap, the computer, agent and session tables, and the sessions' median and p90. The heatmap and computer table used to count cache while the rest didn't; now all of them leave it out by default.
 
 ## [0.7.0] - 2026-12-04

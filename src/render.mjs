@@ -57,8 +57,8 @@ export function parseQuery(params) {
   const page = Math.min(10000, Math.max(0, Math.floor(Number(params.get("p")) || 0)));
   const sort = SORTS.includes(params.get("ss")) ? params.get("ss") : "tokens";
   const size = PAGE_SIZES.includes(Number(params.get("n"))) ? Number(params.get("n")) : 0;
-  // Token totals leave cache reads and writes out unless ?tc=1, like magpie's own default.
-  const cache = params.get("tc") === "1";
+  // Token totals with cache reads and writes (?tc=1) or without (?tc=0); null = the saved choice.
+  const cache = params.get("tc") === "1" ? true : params.get("tc") === "0" ? false : null;
   return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, cache, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
@@ -670,7 +670,7 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
-  q = { ...q, lang: q.lang || "" };
+  q = { ...q, lang: q.lang || "", cache: !!q.cache };
   // A missing token gets its own note that says how to fix it; other problems stay as they are.
   const problem = tokenMissing ? withoutTokenError(status.lastError) : status.lastError;
   const tz = options.timeZone;
@@ -747,7 +747,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   // The token card: its label is a menu that counts cache reads and writes in or leaves them out.
   const cacheTok = (tot.cacheRead || 0) + (tot.cacheWrite || 0);
   const tokTotal = (tot.input || 0) + (tot.output || 0) + (q.cache ? cacheTok : 0);
-  const tokItem = (on, name, sub) => `<a class="${on === q.cache ? "on" : ""}" href="${esc(href(q, { cache: on }))}" target="_self"><span><b>${on === q.cache ? "✓ " : ""}${T(name)}</b><small>${T(sub)}</small></span></a>`;
+  const tokItem = (on, name, sub) => `<a class="${on === q.cache ? "on" : ""}" href="${esc(on ? href(q, { cache: true }) : href(q, { cache: false }) + (href(q, { cache: false }) === "?" ? "" : "&") + "tc=0")}" target="_self"><span><b>${on === q.cache ? "✓ " : ""}${T(name)}</b><small>${T(sub)}</small></span></a>`;
   const tokCard = `<div><b>${fmtTok(tokTotal)}</b><details name="mfh-menu" class="menu tkm"><summary class="k">${T("tokens")} ▾</summary><div class="pop"><div class="ph">${T("tokSum")}</div>${tokItem(false, "tokNoCache", "tokNoCacheSub")}${tokItem(true, "tokCache", "tokCacheSub")}</div></details><div class="s">${q.cache ? T("inOutCache", { i: fmtTok(tot.input), o: fmtTok(tot.output), c: fmtTok(cacheTok) }) : T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>`;
   const active = own.length;
   const span = tot.first ? `${fmtTime(tot.first, tz).slice(0, 10)} → ${fmtTime(tot.last, tz).slice(0, 10)}` : "";

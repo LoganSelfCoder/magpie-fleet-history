@@ -38,6 +38,7 @@ function remember(cache, k, v) {
 const metaMemo = new WeakMap();
 
 function renderFor(engine, db, q, s, now) {
+  if (q.cache == null) q = { ...q, cache: !!(engine.prefs && engine.prefs().tokenCache) };
   const t = translator(pageLang(q, engine.options));
   const { since, until } = rangeBounds(q, engine.options.timeZone, now);
   const base = { since, until, computer: q.computer, model: q.model, agent: q.agent, cache: q.cache };
@@ -90,7 +91,10 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
     lang = pageLang(q, engine.options);
     const db = engine.store();
     if (!db) return html(renderReporterOnly(engine, s, q, lang));
-    const key = `${url.search}|${dataVersion(db)}|${s.lastRunAt}|${s.running}|${s.lastError ? 1 : 0}`;
+    // An explicit ?tc= is the choice from now on; pages opened without one use it.
+    if (q.cache != null) engine.setPref?.("tokenCache", q.cache);
+    const pc = engine.prefs?.().tokenCache ? 1 : 0;
+    const key = `${url.search}|${pc}|${dataVersion(db)}|${s.lastRunAt}|${s.running}|${s.lastError ? 1 : 0}`;
     const cache = cacheOf(engine);
     const hit = cache.get(url.search);
     if (hit && hit.key === key && now - hit.at < PAGE_TTL) return html(hit.body);
@@ -106,7 +110,7 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
         const search = p.toString() ? `?${p}` : "";
         try {
           const st = engine.status();
-          const k = `${search}|${dataVersion(db)}|${st.lastRunAt}|${st.running}|${st.lastError ? 1 : 0}`;
+          const k = `${search}|${pc}|${dataVersion(db)}|${st.lastRunAt}|${st.running}|${st.lastError ? 1 : 0}`;
           const c = cache.get(search);
           if (c && c.key === k) continue;
           const t0 = Date.now();

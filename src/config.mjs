@@ -160,6 +160,20 @@ export function adoptToken(dataDir, rawOptions) {
 }
 
 /** Write credentials with owner-only permissions (POSIX). Used by the setup screen (via adoptToken), the CLI helper and tests. */
+/** Choices made on the page that should outlast it (e.g. { tokenCache: true }), in <dataDir>/page.json. */
+export function readPagePrefs(dataDir) {
+  const s = readJson(path.join(dataDir, "page.json"));
+  return { tokenCache: !!(s && s.tokenCache === true) };
+}
+
+export function writePagePrefs(dataDir, prefs) {
+  ensureDir(dataDir);
+  const file = path.join(dataDir, "page.json");
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(prefs) + "\n");
+  fs.renameSync(tmp, file);
+}
+
 export function writeToken(dataDir, token) {
   ensureDir(dataDir);
   const file = path.join(dataDir, "credentials.json");

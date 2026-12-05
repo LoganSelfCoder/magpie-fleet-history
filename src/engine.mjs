@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   normalizeOptions, resolveDataDir, resolveMagpieConfigDir, resolveIdentity, resolveGatewayBase,
-  readToken, redact, isReporter, isAggregator, ensureDir, recordRole, adoptToken,
+  readToken, redact, isReporter, isAggregator, ensureDir, recordRole, adoptToken, readPagePrefs, writePagePrefs,
 } from "./config.mjs";
 import { withLock } from "./lock.mjs";
 import { createGitHub } from "./github.mjs";
@@ -86,6 +86,7 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
     run(reason).catch((e) => log(`run failed: ${e && e.message}`));
   }
 
+  let prefs = null;
   return {
     options, dataDir, configDir: cfgDir, identity, base, role, credentials,
     run, trigger,
@@ -115,6 +116,14 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
       };
     },
     store: () => (isAggregator(options) ? getStore() : null),
+    // Page choices kept across openings; held in memory, written only when one changes.
+    prefs: () => (prefs ||= readPagePrefs(dataDir)),
+    setPref(k, v) {
+      const cur = (prefs ||= readPagePrefs(dataDir));
+      if (cur[k] === v) return;
+      prefs = { ...cur, [k]: v };
+      try { writePagePrefs(dataDir, prefs); } catch (e) { log(`page choice not saved: ${e && e.message}`); }
+    },
     log,
   };
 }
