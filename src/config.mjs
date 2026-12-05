@@ -143,7 +143,23 @@ export function readToken(dataDir, env = process.env) {
   return t;
 }
 
-/** Write credentials with owner-only permissions (POSIX). Used by the CLI helper and tests. */
+// A GitHub token is one word of 20 to 255 printable characters.
+export const TOKEN_RE = /^[\x21-\x7e]{20,255}$/;
+
+/**
+ * The setup screen can only reach the plugin through its options, so a token pasted there
+ * arrives as options.githubToken. Move it into credentials.json at once; the setup screen
+ * then saves the options again without it. Returns "saved", "invalid" or "" (none given).
+ */
+export function adoptToken(dataDir, rawOptions) {
+  const v = rawOptions && typeof rawOptions.githubToken === "string" ? rawOptions.githubToken.trim() : "";
+  if (!v) return "";
+  if (!TOKEN_RE.test(v)) return "invalid";
+  writeToken(dataDir, v);
+  return "saved";
+}
+
+/** Write credentials with owner-only permissions (POSIX). Used by the setup screen (via adoptToken), the CLI helper and tests. */
 export function writeToken(dataDir, token) {
   ensureDir(dataDir);
   const file = path.join(dataDir, "credentials.json");

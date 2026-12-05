@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { mockFeed, mockGitHub, row, tmpDir } from "./mocks.mjs";
-import { redact, normalizeOptions, resolveIdentity, readToken, writeToken, recordRole, VERSION } from "../src/config.mjs";
+import { redact, normalizeOptions, resolveIdentity, readToken, writeToken, recordRole, adoptToken, VERSION } from "../src/config.mjs";
 import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT, flowMap } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT, flowMap, withoutTokenError } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
@@ -278,6 +278,11 @@ describe("page", () => {
     expect(html).not.toContain('data-t="opening"');
     expect(html).toContain("prefers-reduced-motion:reduce");
     expect(boot).not.toMatch(/\$\("status"\)\.textContent/);
+    // The token: a password field, never pre-filled, taken back out of the options after the plugin has it.
+    expect(html).toMatch(/<input type="password" id="githubToken"/);
+    expect(boot).toContain('$("githubToken").value = "";');
+    expect(boot).toMatch(/next\.githubToken = "";/);
+    expect(boot).toMatch(/needToken\(\)/);
   });
 
   test("parseQuery rejects junk", () => {
@@ -410,7 +415,10 @@ describe("page", () => {
     expect(help).toContain("Windows 版 magpie");
     expect(help).toContain("扩展 → 插件");
     expect(help).toContain("&quot;role&quot;: &quot;reporter&quot;");
-    expect(help).not.toMatch(/githubToken|dataDir/);
+    expect(help).not.toMatch(/dataDir/);
+    // How to give the token there, but never a token itself: the options shown leave it out.
+    expect(help).toContain("githubToken");
+    expect(help.split("<pre>")[1].split("</pre>")[0]).not.toContain("githubToken");
     expect(help).toContain("首页上有「⚙ 设置」");
     expect(help).toMatch(/href="\.\/\?[^"]*back=/);
     expect(help).not.toMatch(/<script/i);
@@ -481,6 +489,42 @@ describe("config and safety", () => {
     expect(readToken(dir, {})).toBe("tok123");
     if (process.platform !== "win32") expect(fs.statSync(path.join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
     expect(normalizeOptions({ token: "x", githubToken: "y" })).not.toHaveProperty("token");
+    expect(normalizeOptions({ githubToken: "y" })).not.toHaveProperty("githubToken");
+  });
+
+  test("a token pasted on the setup screen moves into credentials.json and never into the engine's options", () => {
+    const pat = "github_pat_" + "A".repeat(30);
+    expect(adoptToken(dir, {})).toBe("");
+    expect(adoptToken(dir, { githubToken: "  " })).toBe("");
+    expect(adoptToken(dir, { githubToken: "has space in it but long enough" })).toBe("invalid");
+    expect(readToken(dir, {})).toBe("");
+    const e = createEngine({ options: { role: "reporter", repo: "o/r", githubToken: ` ${pat} `, dataDir: dir }, configDir: dir, startDelayMs: 1e9 });
+    expect(readToken(dir, {})).toBe(pat);
+    if (process.platform !== "win32") expect(fs.statSync(path.join(dir, "credentials.json")).mode & 0o777).toBe(0o600);
+    expect(JSON.stringify(e.options)).not.toContain(pat);
+    expect(e.credentials()).toMatchObject({ present: true, adopted: "saved" });
+    expect(fs.readFileSync(path.join(dir, "plugin.log"), "utf8")).not.toContain(pat);
+    e.stop();
+    // Saved again without it (the setup screen empties the field): the file stays.
+    const e2 = createEngine({ options: { role: "reporter", repo: "o/r", githubToken: "", dataDir: dir }, configDir: dir, startDelayMs: 1e9 });
+    expect(e2.credentials()).toMatchObject({ present: true, adopted: "" });
+    e2.stop();
+  });
+
+  test("a missing token says how to fix it instead of the raw error", async () => {
+    const offline = async () => { throw new Error("offline"); };
+    const e = createEngine({ options: { role: "aggregator", repo: "o/r", dataDir: dir }, configDir: dir, env: {}, fetchImpl: offline, startDelayMs: 1e9 });
+    await e.run("test");
+    expect(e.status().lastError).toContain("no GitHub token");
+    const get = (qs) => handle(e, new Request("http://127.0.0.1:18795/" + qs, { headers: { host: "127.0.0.1:18795" } }), 18795, Date.now(), false);
+    const back = "wails://wails/_magpie/plugin/tok/index.html";
+    const page = await get("?lang=zh&back=" + encodeURIComponent(back)).text();
+    expect(page).toContain("本机还没有 GitHub 令牌");
+    expect(page).toContain(`href="${back}?setup=1"`);
+    expect(page).not.toContain("repo is set but no GitHub token");
+    expect(withoutTokenError("repo is set but no GitHub token: x; aggregator: boom")).toBe("aggregator: boom");
+    expect(withoutTokenError("repo is set but no GitHub token: x")).toBe(null);
+    e.stop();
   });
 
   test("identity from usage-computer.json, else a persisted fallback", () => {

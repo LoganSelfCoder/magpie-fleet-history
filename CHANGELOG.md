@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.7.0] - 2026-12-04
+
+- Paste the GitHub token on the setup screen (a password field; a saved token isn't shown, leave it empty to keep it) instead of writing credentials.json by hand. The token reaches the plugin through its options once; the plugin moves it into credentials.json in its data dir as it starts, and the setup screen then saves the options again without it. A `githubToken` typed into magpie's own Options JSON works too and is cleared the next time the plugin's page opens.
+- With a repo set and no token ever given on the setup screen, the plugin's page stops on its first screen and points to ⚙ Settings (in magpie for Windows the dashboard can't link back to Settings, so new users had no way in). If the token is already in a file, "It's set up in a file; don't ask again" dismisses it.
+- A missing token no longer shows the raw "repo is set but no GitHub token…" error on the dashboard and the reporter page; they say how to fix it: open ⚙ Settings and paste a token.
+
 ## [0.6.2] - 2026-12-04
 
 - Fix: after a container restart (e.g. a plugin update on a Docker server) syncing could stop for up to 30 minutes ("skipped: locked"). The sync lock named the old plugin host's pid, and that number had come back as a thread of the new magpie, so the lock looked held. On Linux the lock now checks /proc: a pid that is another process's thread, or a process started after the lock was taken, doesn't hold it, and the lock is taken over at once.

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   normalizeOptions, resolveDataDir, resolveMagpieConfigDir, resolveIdentity, resolveGatewayBase,
-  readToken, redact, isReporter, isAggregator, ensureDir, recordRole,
+  readToken, redact, isReporter, isAggregator, ensureDir, recordRole, adoptToken,
 } from "./config.mjs";
 import { withLock } from "./lock.mjs";
 import { createGitHub } from "./github.mjs";
@@ -38,8 +38,12 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
     } catch { /* logging never breaks a run */ }
   }
 
+  let adopted = "";
+  try { adopted = adoptToken(dataDir, rawOptions); } catch (e) { adopted = "failed"; log(`token not saved: ${e && e.message}`); }
+  if (adopted === "saved") log("GitHub token from the setup screen saved to credentials.json");
+  if (adopted === "invalid") log("GitHub token from the setup screen ignored: not a token");
   const role = recordRole(dataDir, options.role, log);
-  const credentials = () => ({ file: path.join(dataDir, "credentials.json"), present: !!readToken(dataDir, env) });
+  const credentials = () => ({ file: path.join(dataDir, "credentials.json"), present: !!readToken(dataDir, env), adopted });
 
   const getReporterDb = () => (reporterDb ||= openReporterDb(dataDir));
   const getStore = () => (store ||= openStore(dataDir));
@@ -47,7 +51,7 @@ export function createEngine({ options: rawOptions = {}, configDir, env = proces
   function github() {
     if (!options.repo) return null;
     const token = readToken(dataDir, env);
-    if (!token) throw new Error(`repo is set but no GitHub token: write ${path.join(dataDir, "credentials.json")}`);
+    if (!token) throw new Error(`repo is set but no GitHub token: paste one in Settings, or write ${path.join(dataDir, "credentials.json")}`);
     return createGitHub({ repo: options.repo, branch: options.branch, token, fetchImpl, ...(apiBase ? { apiBase } : {}) });
   }
 

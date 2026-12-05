@@ -1,7 +1,7 @@
 // Page service on 127.0.0.1:<port>. magpie's page proxy forwards here with
 // Host 127.0.0.1:<port>; anything else is refused.
 import { dataVersion, queryHourly, queryMeta, queryRequests, querySessions, queryView } from "./store.mjs";
-import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, renderSettingsHelp, settingsHref } from "./render.mjs";
+import { esc, HEAT_DAYS, machineHealth, PAGE_SIZE, pageLang, parseQuery, rangeBounds, renderError, renderPage, renderSettingsHelp, settingsHref, withoutTokenError } from "./render.mjs";
 import { translator } from "./i18n.mjs";
 import { readLook, redact, VERSION } from "./config.mjs";
 import { NAV_HASH } from "./nav.mjs";
@@ -53,7 +53,8 @@ function renderFor(engine, db, q, s, now) {
   const notice = !meta.calls && !s.lastRunAt ? t("firstSync") : "";
   // The daily heatmap always covers the last 53 weeks, whatever the range.
   const hours = q.view === "sessions" ? null : queryHourly(db, { since: now - (HEAT_DAYS + 9) * 86400000, computer: q.computer, model: q.model, agent: q.agent });
-  return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours, look: readLook(engine.configDir) });
+  const tokenMissing = !!engine.options.repo && !engine.credentials().present;
+  return renderPage({ q, view, meta, health, status: s, options: engine.options, now, notice, extra, hours, look: readLook(engine.configDir), tokenMissing });
 }
 
 export function handle(engine, req, port, now = Date.now(), warm = true) {
@@ -132,7 +133,8 @@ function renderReporterOnly(engine, s, q, lang) {
   qs.set("sync", "1");
   const tokenRow = cred.present
     ? T("found")
-    : `<span class="bad">${T("missing")}</span>: ${t("tokenHow", { json: `<code>{"githubToken": "…"}</code>`, file: `<code>${esc(cred.file)}</code>`, again: `<a href="?${esc(again)}">${T("checkAgain")}</a>` })}`;
+    : `<span class="bad">${T("missing")}</span>: ${T("tokenPaste")} ${t("tokenHow", { json: `<code>{"githubToken": "…"}</code>`, file: `<code>${esc(cred.file)}</code>`, again: `<a href="?${esc(again)}">${T("checkAgain")}</a>` })}`;
+  const problem = engine.options.repo && !cred.present ? withoutTokenError(s.lastError) : s.lastError;
   return `<!doctype html><html lang="${esc(lang)}"><head><meta charset="utf-8"><title>${T("title")}</title>
 <style>:root{color-scheme:light dark}body{font:14px/1.5 system-ui,sans-serif;padding:16px 20px;margin:0}td{padding:3px 12px 3px 0}.bad{color:#d70015}
 .top{display:flex;align-items:center;gap:8px;margin:0 0 8px}.top h1{font-size:18px;margin:0;flex:1}
@@ -149,7 +151,7 @@ function renderReporterOnly(engine, s, q, lang) {
 <tr><td>${T("repRepo")}</td><td>${engine.options.repo ? esc(engine.options.repo) : T("repRepoNone")}</td></tr>
 <tr><td>${T("repToken")}</td><td>${tokenRow}</td></tr>
 </table>
-${s.lastError ? `<p class="bad">${T("lastProblemRep", { e: s.lastError })}</p>` : ""}
+${problem ? `<p class="bad">${T("lastProblemRep", { e: problem })}</p>` : ""}
 </body></html>`;
 }
 
