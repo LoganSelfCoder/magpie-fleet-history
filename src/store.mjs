@@ -168,6 +168,12 @@ export function rebuildCalls(db, hostAliases = {}, selfHosts = {}) {
 // A call failed when the gateway answered with an error status; 0 is a session-log call, 499 a cancel.
 export const FAIL_SQL = "(status NOT IN ('0','') AND (CAST(status AS INTEGER) < 200 OR CAST(status AS INTEGER) >= 300) AND status <> '499')";
 
+// Token totals: input + output, plus cache reads and writes when the page asks for them
+// (the same switch as magpie's own "Token" menu).
+export const tokSql = (cache) => cache
+  ? "COALESCE(in_tok,0)+COALESCE(out_tok,0)+COALESCE(cache_read,0)+COALESCE(cache_write,0)"
+  : "COALESCE(in_tok,0)+COALESCE(out_tok,0)";
+
 function where({ since, until, computer, model, agent, fail, search }) {
   const c = [];
   const p = [];
@@ -183,26 +189,27 @@ function where({ since, until, computer, model, agent, fail, search }) {
 
 export function queryView(db, filter) {
   const w = where(filter);
+  const TOK = tokSql(filter.cache);
   const totals = db.query(`SELECT count(*) calls, COALESCE(sum(in_tok),0) input, COALESCE(sum(out_tok),0) output,
     COALESCE(sum(cache_read),0) cacheRead, COALESCE(sum(cache_write),0) cacheWrite, COALESCE(sum(cost),0) cost,
     min(ts) first, max(ts) last, COALESCE(sum(${FAIL_SQL}),0) failed, COALESCE(sum(status='499'),0) canceled,
     count(DISTINCT NULLIF(session,'')) sessions, avg(CASE WHEN kind='gw' AND ms>0 THEN ms END) avgMs,
     avg(CASE WHEN ttft>0 THEN ttft END) avgTtft FROM calls ${w.sql}`).get(...w.params);
   // 15-minute buckets, folded into local days by the renderer (works for any zone and DST).
-  const buckets = db.query(`SELECT ts/900000 b, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok),0) tokens FROM calls ${w.sql} GROUP BY b`).all(...w.params);
-  const byComputer = db.query(`SELECT computer, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok+cache_read+cache_write),0) tokens,
+  const buckets = db.query(`SELECT ts/900000 b, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(${TOK}),0) tokens FROM calls ${w.sql} GROUP BY b`).all(...w.params);
+  const byComputer = db.query(`SELECT computer, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(${TOK}),0) tokens,
     min(ts) first, max(ts) last FROM calls ${w.sql} GROUP BY computer ORDER BY cost DESC, calls DESC`).all(...w.params);
   const byModel = db.query(`SELECT model name, count(*) calls, COALESCE(sum(cost),0) cost FROM calls ${w.sql} GROUP BY model ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
   const byProvider = db.query(`SELECT provider name, count(*) calls, COALESCE(sum(cost),0) cost FROM calls ${w.sql} GROUP BY provider ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
-  const byAgent = db.query(`SELECT agent key, max(agent_name) name, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(in_tok+out_tok),0) tokens FROM calls ${w.sql} GROUP BY agent ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
+  const byAgent = db.query(`SELECT agent key, max(agent_name) name, count(*) calls, COALESCE(sum(cost),0) cost, COALESCE(sum(${TOK}),0) tokens FROM calls ${w.sql} GROUP BY agent ORDER BY cost DESC, calls DESC LIMIT 40`).all(...w.params);
   return { totals, buckets, byComputer, byModel, byProvider, byAgent };
 }
 
-/** Calls, cost and tokens (cache included, like magpie's heatmap) per UTC hour; render.mjs folds them into local days. */
+/** Calls, cost and tokens (cache counted when filter.cache) per UTC hour; render.mjs folds them into local days. */
 export function queryHourly(db, filter) {
   const w = where(filter);
   return db.query(`SELECT ts/3600000 h, count(*) calls, COALESCE(sum(cost),0) cost,
-    COALESCE(sum(COALESCE(in_tok,0)+COALESCE(out_tok,0)+COALESCE(cache_read,0)+COALESCE(cache_write,0)),0) tokens
+    COALESCE(sum(${tokSql(filter.cache)}),0) tokens
     FROM calls ${w.sql} GROUP BY h`).all(...w.params);
 }
 
@@ -223,7 +230,7 @@ export function queryRequests(db, filter, { limit = 100, offset = 0 } = {}) {
 export function querySessions(db, filter, { sort = "tokens", limit = 50, offset = 0 } = {}) {
   const w = where(filter);
   const sw = w.sql ? `${w.sql} AND session<>''` : "WHERE session<>''";
-  const all = db.query(`SELECT session, count(*) calls, COALESCE(sum(in_tok+out_tok),0) tokens, COALESCE(sum(cost),0) cost,
+  const all = db.query(`SELECT session, count(*) calls, COALESCE(sum(${tokSql(filter.cache)}),0) tokens, COALESCE(sum(cost),0) cost,
     COALESCE(sum(cache_read),0) cacheRead, min(ts) first, max(ts) last, max(agent) agent, max(agent_name) agentName,
     max(computer) computer, count(DISTINCT model) models, max(model) model FROM calls ${sw} GROUP BY session`).all(...w.params);
   const total = all.length;

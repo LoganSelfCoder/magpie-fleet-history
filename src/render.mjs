@@ -57,7 +57,9 @@ export function parseQuery(params) {
   const page = Math.min(10000, Math.max(0, Math.floor(Number(params.get("p")) || 0)));
   const sort = SORTS.includes(params.get("ss")) ? params.get("ss") : "tokens";
   const size = PAGE_SIZES.includes(Number(params.get("n"))) ? Number(params.get("n")) : 0;
-  return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
+  // Token totals with cache reads and writes (?tc=1) or without (?tc=0); null = the saved choice.
+  const cache = params.get("tc") === "1" ? true : params.get("tc") === "0" ? false : null;
+  return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, cache, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
 /**
@@ -187,6 +189,7 @@ function href(q, patch = {}) {
   if (m.page) p.set("p", String(m.page));
   if (m.sort && m.sort !== "tokens") p.set("ss", m.sort);
   if (m.size) p.set("n", String(m.size));
+  if (m.cache) p.set("tc", "1");
   if (m.theme) p.set("theme", m.theme);
   if (m.tk) p.set("tk", m.tk);
   if (m.back) p.set("back", m.back);
@@ -491,6 +494,15 @@ details.menu .pop a.on{background:var(--accent-soft);color:var(--accent)}
 .stats b{display:block;font-size:22px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
 .stats .k{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--fg-2);margin-top:2px}
 .stats .s{font-size:11.5px;color:var(--muted);margin-top:2px}
+.tkm{display:inline-block}
+.tkm summary.k{cursor:pointer;display:inline-block;padding:1px 4px;margin-left:-4px;border-radius:5px}
+.tkm summary.k:hover,.tkm[open] summary.k{background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--fg)}
+details.menu.tkm .pop{left:0;right:auto;min-width:240px}
+.tkm .ph{padding:4px 8px 6px;font-size:11.5px;color:var(--muted)}
+details.menu.tkm .pop a span{white-space:normal;display:flex;flex-direction:column;gap:2px}
+.tkm .pop a b{font-size:13px;font-weight:600;color:var(--fg)}
+.tkm .pop a small{font-size:11.5px;color:var(--muted);padding-left:1.2em}
+details.menu.tkm .pop a.on{background:color-mix(in srgb,var(--fg) 8%,transparent)}
 @media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}.stats>div:nth-child(3){border-left:0}.stats>div:nth-child(n+3){border-top:1px solid var(--line)}}
 .chart-head{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:6px}
 .chart{display:flex;align-items:stretch;height:160px;background:linear-gradient(var(--line-2),var(--line-2)) 0 0/100% 1px no-repeat,linear-gradient(var(--line-2),var(--line-2)) 0 50%/100% 1px no-repeat}
@@ -658,7 +670,7 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const lang = pageLang(q, options);
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
-  q = { ...q, lang: q.lang || "" };
+  q = { ...q, lang: q.lang || "", cache: !!q.cache };
   // A missing token gets its own note that says how to fix it; other problems stay as they are.
   const problem = tokenMissing ? withoutTokenError(status.lastError) : status.lastError;
   const tz = options.timeZone;
@@ -732,6 +744,11 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   const staleList = health.filter((h) => h.stale);
   const cacheBase = (tot.input || 0) + (tot.cacheRead || 0) + (tot.cacheWrite || 0);
   const hit = cacheBase ? t("hitRate", { p: ((tot.cacheRead / cacheBase) * 100).toFixed(1) }) : "—";
+  // The token card: its label is a menu that counts cache reads and writes in or leaves them out.
+  const cacheTok = (tot.cacheRead || 0) + (tot.cacheWrite || 0);
+  const tokTotal = (tot.input || 0) + (tot.output || 0) + (q.cache ? cacheTok : 0);
+  const tokItem = (on, name, sub) => `<a class="${on === q.cache ? "on" : ""}" href="${esc(on ? href(q, { cache: true }) : href(q, { cache: false }) + (href(q, { cache: false }) === "?" ? "" : "&") + "tc=0")}" target="_self"><span><b>${on === q.cache ? "✓ " : ""}${T(name)}</b><small>${T(sub)}</small></span></a>`;
+  const tokCard = `<div><b>${fmtTok(tokTotal)}</b><details name="mfh-menu" class="menu tkm"><summary class="k">${T("tokens")} ▾</summary><div class="pop"><div class="ph">${T("tokSum")}</div>${tokItem(false, "tokNoCache", "tokNoCacheSub")}${tokItem(true, "tokCache", "tokCacheSub")}</div></details><div class="s">${q.cache ? T("inOutCache", { i: fmtTok(tot.input), o: fmtTok(tot.output), c: fmtTok(cacheTok) }) : T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>`;
   const active = own.length;
   const span = tot.first ? `${fmtTime(tot.first, tz).slice(0, 10)} → ${fmtTime(tot.last, tz).slice(0, 10)}` : "";
   const machinesText = active === 1 ? t("machines1") : t("machinesN", { n: fmtInt(active) });
@@ -777,7 +794,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
     body = `<div class="card stats">
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("requests")}</div><div class="s">${T("reqSub", { f: fmtInt(tot.failed), c: fmtInt(tot.canceled) })}</div></div>
 <div><b>${fmtMs(tot.avgMs)}</b><div class="k">${T("avgLatency")}</div><div class="s">${T("ttftAvg", { t: fmtMs(tot.avgTtft) })}</div></div>
-<div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
+${tokCard}
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
 </div>
 ${heat ? `<div class="card pad">${heat}</div>` : ""}
@@ -795,7 +812,7 @@ ${speedRows.length ? `<div class="sec"><h2>${T("speedH")}</h2></div>${foldTable(
     const nSess = tot.sessions || 0;
     body = `<div class="card stats">
 <div><b>${fmtInt(nSess)}</b><div class="k">${T("sessions")}</div><div class="s">${T("sessionsSub", { m: fmtTok(extra.median), p: fmtTok(extra.p90) })}</div></div>
-<div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
+${tokCard}
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("calls")}</div><div class="s">${nSess ? T("callsPerSession", { n: (tot.calls / nSess).toFixed(1) }) : "—"}</div></div>
 </div>
@@ -807,7 +824,7 @@ ${pager(extra.total, PAGE_SIZE.sessions)}
     const flow = flowMap({ health, byComputer: view.byComputer, now, t, T, label, windowMs: ((options.intervalMinutes || 10) + 5) * 60000, selfName: (health.find((h) => h.self) || {}).name || "", repo: options.repo || "", pulledAt: status.lastRunAt || null, everyMin: options.intervalMinutes || 10 });
     body = `${flow}<div class="card stats">
 <div><b>${fmtCost(tot.cost)}</b><div class="k">${T("cost")}</div><div class="s">${T("listPrice")}</div></div>
-<div><b>${fmtTok((tot.input || 0) + (tot.output || 0))}</b><div class="k">${T("tokens")}</div><div class="s">${T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>
+${tokCard}
 <div><b>${fmtTok(tot.cacheRead)}</b><div class="k">${T("cacheRead")}</div><div class="s">${esc(hit)} · ${T("write", { w: fmtTok(tot.cacheWrite) })}</div></div>
 <div><b>${fmtInt(tot.calls)}</b><div class="k">${T("calls")}</div><div class="s">${esc(machinesText + colText)}${span ? ` · ${esc(span)}` : ""}</div></div>
 </div>

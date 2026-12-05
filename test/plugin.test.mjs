@@ -287,7 +287,7 @@ describe("page", () => {
 
   test("parseQuery rejects junk", () => {
     const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink&n=7"));
-    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", size: 0, hm: "tokens", theme: "", tk: "", back: "", lang: "" });
+    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", size: 0, hm: "tokens", cache: null, theme: "", tk: "", back: "", lang: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
@@ -509,6 +509,38 @@ describe("config and safety", () => {
     const e2 = createEngine({ options: { role: "reporter", repo: "o/r", githubToken: "", dataDir: dir }, configDir: dir, startDelayMs: 1e9 });
     expect(e2.credentials()).toMatchObject({ present: true, adopted: "" });
     e2.stop();
+  });
+
+  test("the token card counts cache in or out, and the switch carries through every link", async () => {
+    const e = createEngine({ options: { role: "aggregator", dataDir: dir }, configDir: dir, env: {}, startDelayMs: 1e9 });
+    const db = e.store();
+    const now = Date.now();
+    db.exec(`INSERT INTO calls(key,computer,ts,provider,model,agent,status,in_tok,out_tok,cache_read,cache_write,cost,copies,source,session,agent_name,ms,ttft,kind)
+      VALUES ('k1','m1',${now - 60000},'p','mdl','a1','200',1000,500,70000,3000,0.1,1,'feed','s1','A',100,10,'gw')`);
+    const get = (qs) => handle(e, new Request("http://127.0.0.1:18795/" + qs, { headers: { host: "127.0.0.1:18795" } }), 18795, now, false).text();
+    for (const v of ["", "&v=sessions", "&v=requests"]) {
+      const off = await get("?lang=zh&range=24h&tc=0" + v);
+      expect(off).toContain("<b>1.5K</b>");
+      expect(off).toContain("不含缓存");
+      const on = await get("?lang=zh&range=24h&tc=1" + v);
+      expect(on).toContain("<b>74.5K</b>");
+      expect(on).not.toContain("<b>1.5K</b>");
+      expect(on).toContain("缓存 73.0K");
+      // Other links keep the choice.
+      expect(on).toMatch(/href="\?[^"]*range=7d[^"]*tc=1/);
+    }
+    // The choice is remembered: a page opened without ?tc uses the last one picked.
+    expect(await get("?lang=zh&range=24h")).toContain("<b>74.5K</b>");
+    expect(JSON.parse(fs.readFileSync(path.join(dir, "page.json"), "utf8"))).toEqual({ tokenCache: true });
+    const offPage = await get("?lang=zh&range=24h");
+    const offLink = offPage.match(/href="([^"]*tc=0[^"]*)"/);
+    expect(offLink).toBeTruthy();
+    expect(await get(offLink[1].replace(/&amp;/g, "&"))).toContain("<b>1.5K</b>");
+    expect(await get("?lang=zh&range=24h")).toContain("<b>1.5K</b>");
+    const e3 = createEngine({ options: { role: "aggregator", dataDir: dir }, configDir: dir, env: {}, startDelayMs: 1e9 });
+    expect(e3.prefs()).toEqual({ tokenCache: false });
+    e3.stop();
+    e.stop();
   });
 
   test("a missing token says how to fix it instead of the raw error", async () => {
