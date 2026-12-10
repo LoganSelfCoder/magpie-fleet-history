@@ -7,11 +7,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/logan0001ai-glitch/magpie-fleet-history.git"
+    "url": "git+https://github.com/LoganSelfCoder/magpie-fleet-history.git"
   },
-  "homepage": "https://github.com/logan0001ai-glitch/magpie-fleet-history#readme",
+  "homepage": "https://github.com/LoganSelfCoder/magpie-fleet-history#readme",
   "bugs": {
-    "url": "https://github.com/logan0001ai-glitch/magpie-fleet-history/issues"
+    "url": "https://github.com/LoganSelfCoder/magpie-fleet-history/issues"
   },
   "keywords": [
     "magpie",
