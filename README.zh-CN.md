@@ -6,7 +6,7 @@
 
 [![npm](https://img.shields.io/npm/v/magpie-fleet-history?style=flat-square)](https://www.npmjs.com/package/magpie-fleet-history) ![license MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square) ![magpie plugin](https://img.shields.io/badge/magpie-plugin-555?style=flat-square) ![macOS](https://img.shields.io/badge/macOS-000?style=flat-square&logo=apple) ![Windows](https://img.shields.io/badge/Windows-0078D4?style=flat-square) ![Linux](https://img.shields.io/badge/Linux-FCC624?style=flat-square&logo=linux&logoColor=black) ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-[三步开始](#三步开始) · [令牌](#令牌) · [页面内容](#页面内容) · [常见问题](#常见问题) · [English](https://github.com/logan0001ai-glitch/magpie-fleet-history/blob/main/README.md)
+[三步开始](#三步开始) · [令牌](#令牌) · [页面内容](#页面内容) · [常见问题](#常见问题) · [English](https://github.com/LoganSelfCoder/magpie-fleet-history/blob/main/README.md)
 
 ## 它能做什么
 
