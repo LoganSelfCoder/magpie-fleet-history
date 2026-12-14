@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Versions follow [Semantic Versioning](https://semver.org/); see [CONTRIBUTING.md](CONTRIBUTING.md#versions-and-releases) for what bumps which number.
 
+## [0.9.0] - 2026-12-13
+
+- Token counts are shortened by magpie's own rule, in either of its "Number units": K / M / B, or 万 / 亿 (萬 / 億 in Traditional Chinese). The plugin follows magpie's setting; the "Token" menu on the stats card has the same switch to pick the other one here, and the choice is kept in page.json. Picking the one magpie uses makes the plugin follow magpie again. As in magpie, 万 / 亿 is only offered when the page is in Chinese.
+- K / M / B counts round as in magpie: 133M and 681K instead of 133.0M and 681.0K.
+- Fix: on a phone-width page the "Token" menu no longer runs off the right edge.
+
 ## [0.8.0] - 2026-12-04
 
 - As in magpie itself, the "Token" label on the stats card is now a menu: "Without cache" (input and output, the default) or "With cache" (also counts cache reads and writes). It's on the overview, requests and sessions pages, and the choice carries through every link and is kept in page.json in the plugin's data dir, so the plugin opens with the last one picked.

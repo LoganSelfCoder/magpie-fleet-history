@@ -8,7 +8,7 @@ import { createGitHub, gitBlobSha } from "../src/github.mjs";
 import { openReporterDb, runReporter, dayPath, MAX_FILES_PER_COMMIT } from "../src/reporter.mjs";
 import { openStore, queryMeta, queryView } from "../src/store.mjs";
 import { runAggregator } from "../src/aggregator.mjs";
-import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT, flowMap, withoutTokenError } from "../src/render.mjs";
+import { machineHealth, renderPage, parseQuery, rangeBounds, zonedMidnight, foldHeatDays, foldHours, pageLang, earlyPaint, foldTable, FOLD_AT, flowMap, withoutTokenError, tokFormat } from "../src/render.mjs";
 import { pickLang } from "../src/i18n.mjs";
 import { createEngine } from "../src/engine.mjs";
 import { handle, serveWithRetry } from "../src/http.mjs";
@@ -287,7 +287,7 @@ describe("page", () => {
 
   test("parseQuery rejects junk", () => {
     const q = parseQuery(new URLSearchParams("range=bad&m=<x>&theme=pink&n=7"));
-    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", size: 0, hm: "tokens", cache: null, theme: "", tk: "", back: "", lang: "" });
+    expect(q).toEqual({ view: "overview", range: "today", from: "", to: "", computer: "", model: "", agent: "", search: "", page: 0, sort: "tokens", size: 0, hm: "tokens", cache: null, units: null, theme: "", tk: "", back: "", lang: "" });
     // Theme tokens: only known keys with hex colours survive, so nothing else reaches the CSS.
     const t = parseQuery(new URLSearchParams("tk=" + encodeURIComponent("bg:1a1a1e,fg:EDEDF1,accent:red;}x,evil:000,line:333339")));
     expect(t.tk).toBe("bg:1a1a1e,fg:ededf1,line:333339");
@@ -509,6 +509,55 @@ describe("config and safety", () => {
     const e2 = createEngine({ options: { role: "reporter", repo: "o/r", githubToken: "", dataDir: dir }, configDir: dir, startDelayMs: 1e9 });
     expect(e2.credentials()).toMatchObject({ present: true, adopted: "" });
     e2.stop();
+  });
+
+  test("token counts are shortened by magpie's rule", () => {
+    const en = tokFormat("zh", false), zh = tokFormat("zh", true), tw = tokFormat("zh-TW", true);
+    expect([999, 1500, 99900, 681000, 1500000, 13300000, 133000000, 1330000000].map(en)).toEqual(["999", "1.5K", "99.9K", "681K", "1.5M", "13M", "133M", "1.33B"]);
+    expect([9999, 10000, 681000, 13300000, 133000000, 1330000000].map(zh)).toEqual(["9999", "1 万", "68.1 万", "1330 万", "1.33 亿", "13.3 亿"]);
+    expect([681000, 133000000].map(tw)).toEqual(["68.1 萬", "1.33 億"]);
+    expect(tokFormat("en", true)(133000000)).toBe("133M");
+  });
+
+  test("token units follow magpie's setting until the other one is picked, and that is remembered", async () => {
+    const look = (chineseUnits) => fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ chineseUnits }));
+    const saved = () => JSON.parse(fs.readFileSync(path.join(dir, "page.json"), "utf8"));
+    look(true);
+    const opts = { options: { role: "aggregator", dataDir: dir }, configDir: dir, env: {}, startDelayMs: 1e9 };
+    const e = createEngine(opts);
+    const now = Date.now();
+    e.store().exec(`INSERT INTO calls(key,computer,ts,provider,model,agent,status,in_tok,out_tok,cache_read,cache_write,cost,copies,source,session,agent_name,ms,ttft,kind)
+      VALUES ('k1','m1',${now - 60000},'p','mdl','a1','200',130000000,3000000,70000,3000,0.1,1,'feed','s1','A',100,10,'gw')`);
+    const get = (qs, eng = e) => handle(eng, new Request("http://127.0.0.1:18795/" + qs, { headers: { host: "127.0.0.1:18795" } }), 18795, now, false).text();
+    for (const v of ["", "&v=sessions", "&v=requests"]) {
+      const page = await get("?lang=zh&range=24h" + v);
+      expect(page).toContain("<b>1.33 亿</b>");
+      expect(page).not.toMatch(/\d[MK]\b/);
+      expect(page).toContain("中文（万 / 亿）");
+    }
+    expect(await get("?lang=zh-TW&range=24h")).toContain("<b>1.33 億</b>");
+    // English has no 万: no switch, always K / M / B.
+    const eng = await get("?lang=en&range=24h");
+    expect(eng).toContain("<b>133M</b>");
+    expect(eng).not.toContain("Number units");
+    // Pick English units: saved, and no other link repeats the parameter.
+    const link = (await get("?lang=zh&range=24h&v=requests")).match(/href="([^"]*[?;]u=en[^"]*)"/);
+    expect(link[1]).toContain("v=requests");
+    const picked = await get(link[1].replace(/&amp;/g, "&"));
+    expect(picked).toContain("<b>133M</b>");
+    expect(picked.match(/[?;]u=/g).length).toBe(2);
+    expect(await get("?lang=zh&range=24h")).toContain("<b>133M</b>");
+    expect(saved().units).toBe("en");
+    const e2 = createEngine(opts);
+    expect(await get("?lang=zh&range=24h", e2)).toContain("<b>133M</b>");
+    e2.stop();
+    // Back to what magpie uses: follows magpie again, cached pages included.
+    expect(await get("?lang=zh&range=24h&u=zh")).toContain("<b>1.33 亿</b>");
+    expect(saved().units).toBeUndefined();
+    expect(await get("?lang=zh&range=24h")).toContain("<b>1.33 亿</b>");
+    look(false);
+    expect(await get("?lang=zh&range=24h")).toContain("<b>133M</b>");
+    e.stop();
   });
 
   test("the token card counts cache in or out, and the switch carries through every link", async () => {
