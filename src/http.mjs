@@ -37,8 +37,13 @@ function remember(cache, k, v) {
 }
 const metaMemo = new WeakMap();
 
+/** Token units: the plugin's own choice, else magpie's "Number units" setting. */
+const magpieUnits = (engine) => (readLook(engine.configDir).chineseUnits ? "zh" : "en");
+const unitsFor = (engine) => engine.prefs?.().units || magpieUnits(engine);
+
 function renderFor(engine, db, q, s, now) {
   if (q.cache == null) q = { ...q, cache: !!(engine.prefs && engine.prefs().tokenCache) };
+  q = { ...q, units: unitsFor(engine) };
   const t = translator(pageLang(q, engine.options));
   const { since, until } = rangeBounds(q, engine.options.timeZone, now);
   const base = { since, until, computer: q.computer, model: q.model, agent: q.agent, cache: q.cache };
@@ -93,7 +98,9 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
     if (!db) return html(renderReporterOnly(engine, s, q, lang));
     // An explicit ?tc= is the choice from now on; pages opened without one use it.
     if (q.cache != null) engine.setPref?.("tokenCache", q.cache);
-    const pc = engine.prefs?.().tokenCache ? 1 : 0;
+    // Picking what magpie itself uses clears the plugin's own choice, so it follows magpie again.
+    if (q.units) engine.setPref?.("units", q.units === magpieUnits(engine) ? undefined : q.units);
+    const pc = `${engine.prefs?.().tokenCache ? 1 : 0}${unitsFor(engine)}`;
     const key = `${url.search}|${pc}|${dataVersion(db)}|${s.lastRunAt}|${s.running}|${s.lastError ? 1 : 0}`;
     const cache = cacheOf(engine);
     const hit = cache.get(url.search);
@@ -107,6 +114,7 @@ export function handle(engine, req, port, now = Date.now(), warm = true) {
         const p = new URLSearchParams(url.searchParams);
         if (v === "overview") p.delete("v"); else p.set("v", v);
         p.delete("p");
+        p.delete("u"); // saved above; the tabs' links don't carry it
         const search = p.toString() ? `?${p}` : "";
         try {
           const st = engine.status();

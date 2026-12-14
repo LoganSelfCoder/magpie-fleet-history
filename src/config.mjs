@@ -126,13 +126,13 @@ function readJson(file) {
 }
 
 /**
- * magpie's own look settings (Settings › Appearance) from its settings.json: "noBird" keeps the
- * bird off loading skeletons, "reduceMotion" stills animations. Read per page so a change shows
- * on the next click.
+ * magpie's own look settings from its settings.json: "noBird" keeps the bird off loading
+ * skeletons, "reduceMotion" stills animations, "chineseUnits" shortens counts to 万 and 亿.
+ * Read per page so a change shows on the next click.
  */
 export function readLook(configDir) {
   const s = configDir ? readJson(path.join(configDir, "settings.json")) : null;
-  return { noBird: !!(s && s.noBird === true), reduceMotion: !!(s && s.reduceMotion === true) };
+  return { noBird: !!(s && s.noBird === true), reduceMotion: !!(s && s.reduceMotion === true), chineseUnits: !!(s && s.chineseUnits === true) };
 }
 
 /** GitHub token from env or or <dataDir>/credentials.json ({"githubToken": "..."}). Never from options. */
@@ -163,7 +163,8 @@ export function adoptToken(dataDir, rawOptions) {
 /** Choices made on the page that should outlast it (e.g. { tokenCache: true }), in <dataDir>/page.json. */
 export function readPagePrefs(dataDir) {
   const s = readJson(path.join(dataDir, "page.json"));
-  return { tokenCache: !!(s && s.tokenCache === true) };
+  // units: only there when picked to differ from magpie's own "Number units" setting.
+  return { tokenCache: !!(s && s.tokenCache === true), ...(s && ["zh", "en"].includes(s.units) ? { units: s.units } : {}) };
 }
 
 export function writePagePrefs(dataDir, prefs) {

@@ -32,13 +32,32 @@ export function esc(s) {
 const nf = new Intl.NumberFormat("en-US");
 const fmtInt = (n) => nf.format(Math.round(Number(n) || 0));
 const fmtCost = (n) => `$${(Number(n) || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-function fmtTok(n) {
-  n = Number(n) || 0;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
-  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
-  return String(n);
+/**
+ * A token count as a short number, by magpie's own rule (fmtN in its app.js): 133M, or in
+ * Chinese with the 万/亿 units 1.33 亿 and 68.1 万 (億 and 萬 in Traditional).
+ */
+export function tokFormat(lang, chineseUnits) {
+  if (chineseUnits && hasChineseUnits(lang)) {
+    const [yi, wan] = lang === "zh-TW" ? ["億", "萬"] : ["亿", "万"];
+    return (n) => {
+      n = Number(n) || 0;
+      if (n >= 1e8) return `${+(n / 1e8).toFixed(2)} ${yi}`;
+      if (n >= 1e4) return `${+(n / 1e4).toFixed(1)} ${wan}`;
+      return String(n);
+    };
+  }
+  return (n) => {
+    n = Number(n) || 0;
+    if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
+    if (n >= 1e7) return `${Math.round(n / 1e6)}M`;
+    if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+    if (n >= 1e5) return `${Math.round(n / 1e3)}K`;
+    if (n >= 1e3) return `${(n / 1e3).toFixed(1)}K`;
+    return String(n);
+  };
 }
+/** 万 and 亿 are Chinese's alone: in English a count is always K, M and B. */
+const hasChineseUnits = (lang) => lang === "zh" || lang === "zh-TW";
 
 export function parseQuery(params) {
   let range = RANGES.some(([k]) => k === params.get("range")) ? params.get("range") : "today";
@@ -59,7 +78,9 @@ export function parseQuery(params) {
   const size = PAGE_SIZES.includes(Number(params.get("n"))) ? Number(params.get("n")) : 0;
   // Token totals with cache reads and writes (?tc=1) or without (?tc=0); null = the saved choice.
   const cache = params.get("tc") === "1" ? true : params.get("tc") === "0" ? false : null;
-  return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, cache, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
+  // Token units picked on this click (?u=zh / ?u=en); null = the saved choice, else magpie's setting.
+  const units = ["zh", "en"].includes(params.get("u")) ? params.get("u") : null;
+  return { view, range, from, to, computer, model, agent, search, page, sort, size, hm, cache, units, theme, tk: serializeTokens(parseTokens(params.get("tk"))), back: parseBack(params.get("back")), lang: pickLang(params.get("lang")) };
 }
 
 /**
@@ -190,6 +211,8 @@ function href(q, patch = {}) {
   if (m.sort && m.sort !== "tokens") p.set("ss", m.sort);
   if (m.size) p.set("n", String(m.size));
   if (m.cache) p.set("tc", "1");
+  // Only the units switch itself sets ?u=: it is saved on that click, so other links don't repeat it.
+  if (patch.units) p.set("u", patch.units);
   if (m.theme) p.set("theme", m.theme);
   if (m.tk) p.set("tk", m.tk);
   if (m.back) p.set("back", m.back);
@@ -299,7 +322,7 @@ export function foldHeatDays(hourly, timeZone) {
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
 
 /** The last 53 weeks as a weekday × week grid, one cell per day, like magpie's usage heatmap. */
-function dayHeatmap(days, { q, t, T, lang, tz, now }) {
+function dayHeatmap(days, { q, t, T, lang, tz, now, fmtTok }) {
   const today = Date.parse(fmtTime(now, tz).slice(0, 10) + "T00:00:00Z");
   const back = today - (HEAT_DAYS - 7) * 86400000;
   const start = back - ((new Date(back).getUTCDay() + 6) % 7) * 86400000; // that week's Monday
@@ -503,6 +526,10 @@ details.menu.tkm .pop a span{white-space:normal;display:flex;flex-direction:colu
 .tkm .pop a b{font-size:13px;font-weight:600;color:var(--fg)}
 .tkm .pop a small{font-size:11.5px;color:var(--muted);padding-left:1.2em}
 details.menu.tkm .pop a.on{background:color-mix(in srgb,var(--fg) 8%,transparent)}
+.tkm .ph.un{margin-top:4px;padding-top:8px;border-top:.5px solid var(--line)}
+.tkm .pop .seg{display:flex;margin:0 4px 4px}
+details.menu.tkm .pop .seg a{flex:1;justify-content:center;padding:3px 10px;white-space:nowrap;color:var(--muted)}
+details.menu.tkm .pop .seg a.on{background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--fg)}
 @media (max-width:640px){.stats{grid-template-columns:repeat(2,1fr)}.stats>div:nth-child(3){border-left:0}.stats>div:nth-child(n+3){border-top:1px solid var(--line)}}
 .chart-head{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:6px}
 .chart{display:flex;align-items:stretch;height:160px;background:linear-gradient(var(--line-2),var(--line-2)) 0 0/100% 1px no-repeat,linear-gradient(var(--line-2),var(--line-2)) 0 50%/100% 1px no-repeat}
@@ -651,6 +678,7 @@ body{padding:10px 10px 24px}
 .filters details.menu .pop{left:0;right:0;min-width:0;max-height:60vh}
 form.search{width:100%}form.search input{flex:1;width:auto}
 .stats.s3{grid-template-columns:repeat(2,1fr)}
+.stats>div:nth-child(2n) details.menu.tkm .pop{left:auto;right:0}
 .grid2{grid-template-columns:1fr}
 table.rows{min-width:0}table.rows thead{display:none}
 table.rows tr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;padding:9px 12px;border-bottom:1px solid var(--line-2)}
@@ -671,6 +699,7 @@ export function renderPage({ q, view, meta, health, status, options, now = Date.
   const t = translator(lang);
   const T = (k, v) => esc(t(k, v));
   q = { ...q, lang: q.lang || "", cache: !!q.cache };
+  const fmtTok = tokFormat(lang, q.units === "zh");
   // A missing token gets its own note that says how to fix it; other problems stay as they are.
   const problem = tokenMissing ? withoutTokenError(status.lastError) : status.lastError;
   const tz = options.timeZone;
@@ -748,7 +777,10 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
   const cacheTok = (tot.cacheRead || 0) + (tot.cacheWrite || 0);
   const tokTotal = (tot.input || 0) + (tot.output || 0) + (q.cache ? cacheTok : 0);
   const tokItem = (on, name, sub) => `<a class="${on === q.cache ? "on" : ""}" href="${esc(on ? href(q, { cache: true }) : href(q, { cache: false }) + (href(q, { cache: false }) === "?" ? "" : "&") + "tc=0")}" target="_self"><span><b>${on === q.cache ? "✓ " : ""}${T(name)}</b><small>${T(sub)}</small></span></a>`;
-  const tokCard = `<div><b>${fmtTok(tokTotal)}</b><details name="mfh-menu" class="menu tkm"><summary class="k">${T("tokens")} ▾</summary><div class="pop"><div class="ph">${T("tokSum")}</div>${tokItem(false, "tokNoCache", "tokNoCacheSub")}${tokItem(true, "tokCache", "tokCacheSub")}</div></details><div class="s">${q.cache ? T("inOutCache", { i: fmtTok(tot.input), o: fmtTok(tot.output), c: fmtTok(cacheTok) }) : T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>`;
+  // magpie's "Number units" row, in the same menu; like there, only when the page is in Chinese.
+  const unitItem = (u, name) => `<a class="${(q.units === "zh" ? "zh" : "en") === u ? "on" : ""}" href="${esc(href(q, { units: u }))}" target="_self">${T(name)}</a>`;
+  const unitRow = hasChineseUnits(lang) ? `<div class="ph un">${T("numUnits")}</div><nav class="seg" aria-label="${T("numUnits")}">${unitItem("en", "unitsEn")}${unitItem("zh", "unitsZh")}</nav>` : "";
+  const tokCard = `<div><b>${fmtTok(tokTotal)}</b><details name="mfh-menu" class="menu tkm"><summary class="k">${T("tokens")} ▾</summary><div class="pop"><div class="ph">${T("tokSum")}</div>${tokItem(false, "tokNoCache", "tokNoCacheSub")}${tokItem(true, "tokCache", "tokCacheSub")}${unitRow}</div></details><div class="s">${q.cache ? T("inOutCache", { i: fmtTok(tot.input), o: fmtTok(tot.output), c: fmtTok(cacheTok) }) : T("inOut", { i: fmtTok(tot.input), o: fmtTok(tot.output) })}</div></div>`;
   const active = own.length;
   const span = tot.first ? `${fmtTime(tot.first, tz).slice(0, 10)} → ${fmtTime(tot.last, tz).slice(0, 10)}` : "";
   const machinesText = active === 1 ? t("machines1") : t("machinesN", { n: fmtInt(active) });
@@ -775,7 +807,7 @@ ${machines.map((h) => `<a class="${h.computer === q.computer ? "on" : ""}" href=
     const sizeMenu = `<details name="mfh-menu" class="menu"><summary class="btn">${T("perPage", { n: size })} ▾</summary><div class="pop">${PAGE_SIZES.map((n) => `<a class="${n === size ? "on" : ""}" href="${esc(href(q, { size: n === dflt ? 0 : n }))}"><span>${T("perPage", { n })}</span></a>`).join("")}</div></details>`;
     return `<div class="pager"><div class="pnav">${prev}${last ? nums : ""}${next}</div><div class="pinfo"><span>${T("pageOf", { a: fmtInt(a), b: fmtInt(b), n: fmtInt(total) })}</span>${sizeMenu}</div></div>`;
   };
-  const heat = hours ? dayHeatmap(foldHeatDays(hours, tz), { q, t, T, lang, tz, now }) : "";
+  const heat = hours ? dayHeatmap(foldHeatDays(hours, tz), { q, t, T, lang, tz, now, fmtTok }) : "";
   let body;
   if (q.view === "requests" && extra) {
     const statusTag = (r) => r.kind === "log" ? `<span class="st log">${T("stLog")}</span>`
